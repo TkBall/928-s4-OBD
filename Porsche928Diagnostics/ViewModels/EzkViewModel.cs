@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class EzkViewModel : ViewModelBase
 {
     private readonly EzkModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
     public ObservableCollection<string> KnockCounts { get; } = [];
@@ -23,7 +23,7 @@ public partial class EzkViewModel : ViewModelBase
     [ObservableProperty] private double _engineTemperature;
     [ObservableProperty] private string _transmissionCoding = "Unknown";
 
-    public EzkViewModel(EzkModule module, Iso9141Session session)
+    public EzkViewModel(EzkModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

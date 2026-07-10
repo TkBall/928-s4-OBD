@@ -3,17 +3,27 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Modules;
 
+/// <summary>
+/// Alarm / central locking ECU (option M533; diagnosable from MY1991).
+/// UNVERIFIED ASSUMPTIONS: K-Line address, RAM addresses, data layout and
+/// actuator channel numbers.
+/// </summary>
 public sealed class AlarmModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x45;
     public override string EcuName => "Alarm System";
 
-    public AlarmModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed RAM layout: switches(1) countryCode(2 ASCII)
+    private const ushort RamAlarmData = 0x0040;
+    private const ushort RamCountryCode = 0x0041;
+
+    private const byte ActuatorCancel = 0x00;
+
+    public AlarmModule(IDiagnosticSession session) : base(session) { }
 
     public async Task<AlarmData> ReadAlarmDataAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x01], ct: ct);
-        var d = parsed.Data;
+        var d = await ReadRamAsync(3, RamAlarmData, ct);
         if (d.Length < 3)
             throw new InvalidOperationException("Alarm: Insufficient response data");
 
@@ -35,19 +45,17 @@ public sealed class AlarmModule : BaseEcuModule
         if (countryCode.Length != 2)
             throw new ArgumentException("Country code must be exactly 2 characters", nameof(countryCode));
 
-        byte b1 = (byte)countryCode[0];
-        byte b2 = (byte)countryCode[1];
-        await SendAndVerifyAsync(sid: 0x30, data: [b1, b2], ct: ct);
+        await WriteRamAsync(RamCountryCode, [(byte)countryCode[0], (byte)countryCode[1]], ct);
     }
 
     public async Task ActivateDriveLinkAsync(AlarmDriveLink link, CancellationToken ct = default)
     {
-        await SendAndVerifyAsync(sid: 0x30, data: [(byte)link, 0x01], ct: ct);
+        await ActuateAsync((byte)link, ct);
     }
 
     public async Task StopDriveLinkAsync(AlarmDriveLink link, CancellationToken ct = default)
     {
-        await SendAndVerifyAsync(sid: 0x30, data: [(byte)link, 0x00], ct: ct);
+        await ActuateAsync(ActuatorCancel, ct);
     }
 }
 

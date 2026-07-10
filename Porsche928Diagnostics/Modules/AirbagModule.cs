@@ -3,17 +3,23 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Modules;
 
+/// <summary>
+/// Airbag ECU (US MY1990, all markets from 1991).
+/// UNVERIFIED ASSUMPTIONS: K-Line address, RAM address and data layout.
+/// </summary>
 public sealed class AirbagModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x40;
     public override string EcuName => "Airbag (TRW)";
 
-    public AirbagModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed RAM layout: downtime(3, big-endian seconds) crashFlags(1)
+    private const ushort RamAirbagData = 0x0040;
+
+    public AirbagModule(IDiagnosticSession session) : base(session) { }
 
     public async Task<AirbagData> ReadAirbagDataAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x01], ct: ct);
-        var d = parsed.Data;
+        var d = await ReadRamAsync(4, RamAirbagData, ct);
         if (d.Length < 4)
             throw new InvalidOperationException("Airbag: Insufficient response data");
 

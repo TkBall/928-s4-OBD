@@ -27,28 +27,50 @@ There's a single release in the release folder marked DANGEROUS, because this is
 
 ## 1. Hardware requirements
 
-### Adapter
+### Interface cable
 
-An **FTDI FT232R** USB-to-serial adapter wired as a K-Line interface. The FT232R TX line drives the bus through a 510 Ω current-limiting resistor; a BC547 (or equivalent) NPN transistor performs the necessary voltage translation and signal inversion so the bus idles high at 12 V.
+A standard **VAG KKL interface cable** (often sold as "VAG-COM KKL 409.1"). Choose one built on the **FTDI FT232R** chip — the FTDI driver supports the non-standard automotive baud rates and reliable BREAK signalling this application depends on; the cheapest CH340-based clones are hit-and-miss.
 
-The driver must use **RTS = inactive (high)** and **DTR = inactive (high)**. The application sets both automatically — do not override them with FTDI utilities.
+A KKL cable contains the complete K-Line transceiver (typically an L9637D or equivalent): the bus idles at battery voltage, the cable handles all level shifting, and no custom circuitry is needed. The cable presents itself to Windows as an ordinary COM port.
+
+The application holds **RTS and DTR de-asserted** automatically — on some KKL cables these lines drive the L-Line or force the K-Line low, which would jam the bus. Do not override them with FTDI utilities.
 
 ### Car-side connector
 
-The 928 OBD socket is a **19-pin Porsche diagnostic connector** located in the **passenger side footwell**, mounted on the inner sill. Pin numbering:
+From MY1989 the 928 has the round **19-pin Porsche diagnostic connector** under the cover next to the passenger seat (the same connector used by the 964, 968 and early 993 — 1987/88 cars have a rectangular 12-pin socket on the ECU mounting bracket instead, which needs a different adapter). The relevant pins:
 
 | Pin | Signal |
 |-----|--------|
-| 1   | Chassis ground |
-| 3   | K-Line (bidirectional single-wire bus) |
-| 6   | Digital dash test trigger (ground to activate) |
-| 19  | Ignition-switched +12 V |
+| 1   | K-Line (bidirectional single-wire diagnostic bus) |
+| 2   | Ground |
+| 3   | Battery +12 V |
 
-Connect the adapter TX/RX (combined through the interface circuit) to pin 3, and the adapter GND to pin 1.
+The simplest hookup is an off-the-shelf **"Porsche 19-pin OBD1 to OBD2 16-pin" adapter cable** (sold for the 964/968/928, a few pounds online): plug the adapter into the car and the KKL cable's OBD2 plug into the adapter. The adapter routes K-Line to OBD2 pin 7, ground to pins 4/5 and +12 V to pin 16, which is exactly what the KKL cable expects.
+
+If you wire directly instead: KKL K-Line (OBD2 pin 7) → socket pin 1, ground (OBD2 pins 4/5) → socket pin 2, +12 V (OBD2 pin 16) → socket pin 3 (the cable's transceiver is powered from the car's 12 V).
+
+### Which modules can your car talk to?
+
+Diagnostic capability by model year (per the Jenniskens/Moers *928 Diagnostics Manual*):
+
+| Model year | LH | EZK | RDK | PSD | Airbag | Alarm | Digital dash | Connector |
+|-----------|----|-----|-----|-----|--------|-------|--------------|-----------|
+| 1987 | Yes¹ | Yes¹ | — | — | — | — | — | 12-pin |
+| 1988 | Yes | Yes | — | — | — | — | — | 12-pin |
+| 1989 | Yes | Yes | Option M482 | — | — | — | Yes | 19-pin |
+| 1990 | Yes | Yes | Yes | Yes | US/CDN only | — | Yes | 19-pin |
+| 1991 | Yes | Yes | Yes | Yes | Yes² | Yes | Yes | 19-pin |
+| 1992 | Yes | Yes | Yes | Yes | Yes | Yes | Yes | 19-pin |
+| 1993–95 | Yes | Yes | — | Yes | Yes | Yes | Yes | 19-pin |
+
+¹ Late-1987 cars only, and only if the ECU label says **DIA** (or the firmware was updated to 1988 standard).
+² Standard from February 1991; early-1991 RoW cars may not have it.
+
+A module that is not fitted (or not diagnosable) on your model year simply never answers the 5-baud init — that is expected, not a fault.
 
 ### Computer
 
-Windows 10 or Windows 11. No .NET runtime installation is required — the runtime is bundled in the exe. The FTDI CDM driver (v2.12 or later) must be installed; Windows Update usually provides it automatically when the adapter is first plugged in.
+Windows 10 or Windows 11. No .NET runtime installation is required — the runtime is bundled in the exe. The FTDI CDM driver (v2.12 or later) must be installed; Windows Update usually provides it automatically when the cable is first plugged in.
 
 ---
 
@@ -68,25 +90,23 @@ The application requires no installation and writes no registry entries. To unin
 
 ## 3. Connecting to the car
 
-1. Plug the FTDI adapter into a USB port. Note the COM port number assigned by Windows (visible in Device Manager under *Ports (COM & LPT)*).
-2. Connect the adapter to the car's 19-pin diagnostic connector.
+1. Plug the KKL cable into a USB port. Note the COM port number assigned by Windows (visible in Device Manager under *Ports (COM & LPT)*).
+2. Connect the cable (via the 19-pin adapter) to the car's diagnostic connector.
 3. Turn the ignition **ON** (position II — dashboard illuminated, engine not running unless a test requires it).
 4. Launch the application.
-5. In the connection toolbar at the top of the window, select the correct COM port from the drop-down list. Click **Refresh** if the adapter was plugged in after the application started.
-6. Click **Connect**. The status bar will confirm the port has opened at 10,400 baud.
-7. The module tabs become active. Each tab communicates with one ECU — clicking **Initialize** on a tab performs the ISO 9141-2 slow-initialisation handshake for that ECU individually.
+5. In the connection toolbar, select the correct COM port. Click **Refresh** if the cable was plugged in after the application started. Leave the baud rate at **9600** unless initialisation fails (see below).
+6. Click **Connect**. The status bar confirms the port is open and names the trace log file that now records all bus traffic.
+7. The module tabs become active. Each tab communicates with one ECU — clicking **Initialize** on a tab performs the 5-baud slow-init and KWP-71 handshake for that ECU. Only one ECU session is active at a time; initialising another module ends the previous session.
 
-### Initialisation sequence (what happens behind Connect)
-
-The application opens the serial port but does not yet talk to any ECU. Each module tab has its own **Initialize** button that triggers the full ISO 9141-2 slow-init for that ECU:
+### Initialisation sequence (what happens behind Initialize)
 
 1. The TX line is held low for 200 ms per bit to send the ECU address at 5 baud (bit-banged via the serial break signal).
-2. The ECU responds with a 0x55 sync byte, then two keyword bytes.
+2. The ECU responds with a 0x55 sync byte, then two keyword bytes that identify its protocol variant.
 3. The application acknowledges by sending the complement of the second keyword byte.
-4. The ECU confirms with the complement of its own address.
-5. Communication switches to 10,400 baud 8N1 for the rest of the session.
+4. The ECU transmits its identification blocks (Bosch part number, software version), which appear in the module header.
+5. The session then stays alive through a continuous exchange of acknowledge blocks — KWP-71 ECUs drop the session if the block exchange stops.
 
-If any step fails the status bar shows the reason (sync timeout, wrong sync byte, bad confirm byte). Check the wiring and try again.
+If any step fails the status bar shows the reason (sync timeout, wrong sync byte, handshake error). A sync error usually means the wrong baud rate — try 10400 or 4800 from the toolbar. Everything the ECU sent is in the trace log either way.
 
 ---
 
@@ -98,14 +118,15 @@ The window is divided into a **connection toolbar** at the top and a **tabbed mo
 
 | Control | Purpose |
 |---------|---------|
-| Port drop-down | Select the COM port for the FTDI adapter |
+| Port drop-down | Select the COM port of the KKL cable |
+| Baud drop-down | Bus baud rate — 9600 default; try 10400/4800 if init fails with a sync error |
 | Refresh | Re-scan available COM ports |
-| Connect | Open the selected port |
+| Connect | Open the selected port and start the bus trace log |
 | Disconnect | Close the port and end all sessions |
 | Status bar | Shows the last operation result; red text indicates an error |
 | Progress bar | Visible while an operation is in progress |
 
-The module tabs are disabled until the port is connected. Each module maintains its own session state independently — you can initialise LH, read some values, then initialise EZK without affecting the LH session.
+The module tabs are disabled until the port is connected. The K-Line is a single shared wire and a KWP-71 session requires a continuous block exchange with its ECU, so **one module session is active at a time**: initialise LH, read what you need, then initialise EZK (which ends the LH session), and so on.
 
 ### Colour coding
 
@@ -250,7 +271,7 @@ The bleed procedure is required after any hydraulic work on the PSD circuit (pum
 
 The RDK system (German: *Reifendruckkontrolle*) uses pressure switches inside each wheel that send an RF signal to a receiver under the car. The ECU decodes the signals.
 
-> **Model year note:** RDK was an optional extra on the 1989 928 S4 and only became standard from MY1990. If your car wasn't ordered with the option, this ECU will not respond — that's expected, not a fault.
+> **Model year note:** RDK was an optional extra (M482) on the 1989 928 S4, standard from MY1990, and dropped again for MY1993-on. If your car wasn't ordered with the option (or is a 1993+ car), this ECU will not respond — that's expected, not a fault.
 
 ### Pressure switch states
 
@@ -280,7 +301,7 @@ All four green at rest with the car on its wheels is the normal state. Red on a 
 
 **Warning: do not perform electrical work on the airbag circuit while the ECU has power or the capacitor has charge. The downtime clock on this tab tells you how much charge remains.**
 
-> **Model year note:** A driver airbag was optional on 1989 928 S4s and did not become standard until MY1990 — if your car wasn't ordered with the option, this ECU will not respond. From MY1990, UK/RHD cars received a driver-side airbag only; no passenger airbag was ever fitted to RHD cars due to dashboard packaging, so the passenger field will read empty/false by design.
+> **Model year note:** A driver airbag was optional on 1989 928 S4s and did not become standard until MY1990 — if your car wasn't ordered with the option, this ECU will not respond. From MY1990, UK/RHD cars received a driver-side airbag only; no passenger airbag was ever fitted to RHD cars due to dashboard packaging, so the passenger field will read empty/false by design. Note also that airbag *diagnostics* over the bus only arrived with the MY1990 US/CDN cars and MY1991 elsewhere (per the Jenniskens manual) — an earlier airbag ECU may be fitted yet not answer the tester.
 
 ### Airbag data
 
@@ -300,7 +321,7 @@ Read and clear as with other modules. Common codes include squib resistance out 
 
 ## 10. Alarm system (0x45)
 
-> **Feature note:** The factory alarm (option code M533) was optional equipment across the whole 928 production run, not tied to a specific model year. If your car wasn't ordered with it, this ECU will not respond — that's expected, not a fault.
+> **Feature note:** The factory alarm (option code M533) was optional equipment across the whole 928 production run, not tied to a specific model year. However, the alarm ECU only became *diagnosable over the bus* from MY1991 (per the Jenniskens manual). If your car wasn't ordered with the alarm, or is pre-1991, this ECU will not respond — that's expected, not a fault.
 
 ### Input switch states
 
@@ -338,7 +359,9 @@ The application activates the output for the stated duration and stops automatic
 
 ## 11. Digital instrument cluster self-test
 
-The 928 digital instrument cluster (the "Board Computer" LCD panel) does not communicate over the K-Line. It has its own internal self-test mode triggered by a hardware input. This tab guides you through the procedure step by step.
+The 928 digital instrument cluster (MY1989-on) has a built-in self-test mode. This tab guides you through a hardware-triggered procedure step by step.
+
+> **Unverified:** the trigger pin below has not been confirmed against factory documentation. The cluster is also reachable over the diagnostic bus on MY1989+ cars (the factory-tool route), and cluster software versions K25–K29 differ in capability. Treat this guided sequence as a starting point and cross-check with the workshop manual before relying on it.
 
 ### Equipment needed
 
@@ -378,7 +401,9 @@ The right side of the tab shows a static checklist of all six readings. Use it t
 
 ## 12. Fault code reference
 
-The following codes are pre-loaded with descriptions. Any code not in this list will display its raw hex bytes.
+> **Unverified:** the 928's fault-code byte values have never been publicly documented — this table is a placeholder mapping and the descriptions should not be trusted until confirmed against the car (compare with the flash codes from the workshop manual, which use the same underlying fault numbering). Any code not in this list displays its raw hex bytes; always note the raw bytes.
+
+The following codes are pre-loaded with descriptions.
 
 | Code bytes | Description |
 |-----------|-------------|
@@ -406,35 +431,69 @@ The following codes are pre-loaded with descriptions. Any code not in this list 
 
 This section is for reference and troubleshooting; it is not required for normal use.
 
+### What is verified, and what is not
+
+The 928's on-bus diagnostic protocol has **never been publicly documented**. The tools that speak it — the Bosch KTS 300/301 "Hammer" (Porsche 9288), and the community-built DT9xx/UDT999 — are closed; the DT9xx authors explicitly protected their reverse-engineering work. What *is* well established:
+
+- The 928 S4/GT/GTS modules (LH, EZK, PSD, RDK, airbag, alarm) all hang off the K/L line of the diagnostic bus (Jenniskens/Moers, *928 Diagnostics Manual*).
+- The era's Bosch ECUs — and the Bosch Hammer that services them — speak the **KWP-71 keyword protocol family**: 5-baud init, 0x55 sync, keyword bytes, then a half-duplex block exchange with byte-wise complement handshaking, usually at 9600 baud. Community tools talk to the sibling 964's Motronic this way over exactly the KKL cables this application targets.
+
+This application therefore implements KWP-71. The parts that are family-standard (init, block framing, ACK keepalive, read/clear fault memory titles) have a good chance of being right; the **928-specific details are educated guesses**, marked as such in the source: the six ECU addresses, the RAM addresses and ADC channel numbers behind the live-data buttons, the actuator channel numbers, and the fault-code byte meanings.
+
+### Validating against the car
+
+Every byte on the bus is written to `kline-trace-<timestamp>.log` next to the exe while connected. To pin the protocol down:
+
+1. Connect, pick a module, click **Initialize**, and watch the status bar.
+2. If you get *sync* errors at 9600 baud, try 10400 then 4800.
+3. A successful init prints the ECU's keyword bytes and identification into the trace log — the keywords identify the protocol variant conclusively.
+4. Send the trace log along with what you clicked; the byte-level record is enough to correct any wrong assumption in the module code.
+
 ### Physical layer
 
 - Single-wire K-Line bus, idle high at approximately 12 V (battery voltage)
-- Logic levels: high = 12 V (mark), low = 0 V (space)
-- The FTDI FT232R TX line is active-low at 3.3 V/5 V TTL — the hardware interface circuit inverts and level-shifts this to the K-Line convention
+- Logic: mark/idle = 12 V, space = 0 V. A KKL cable maps this 1:1 onto the UART — no inversion anywhere
+- Because tester and ECU share one wire, the tester hears its own transmissions; the application reads back and verifies this echo on every byte (a missing echo means the cable is not on the bus)
 
-### Initialisation (ISO 9141-2 slow init)
+### Initialisation (5-baud slow init)
 
-1. The tester sends the ECU address byte at **5 baud** using BreakState toggling (200 ms per bit, LSB first, active-low convention)
-2. Wait W1 = 60 ms
-3. ECU responds with sync byte **0x55** at 10,400 baud
-4. ECU sends keyword byte 1, then keyword byte 2
-5. Wait W4 = 25 ms
-6. Tester sends **~keyword2** (bitwise NOT of keyword byte 2)
-7. ECU sends **~ecuAddress** as final confirmation
-8. Normal 10,400 baud communication begins
+1. Tester sends the ECU address at **5 baud** by toggling the serial BREAK state (200 ms per bit, LSB first)
+2. ECU responds with sync byte **0x55** within 60–300 ms, followed by two keyword bytes
+3. Tester waits ~30 ms, then sends **~keyword2**
+4. Some ECUs confirm with **~address** (ISO 9141-2 style) — tolerated either way
+5. ECU pushes its identification blocks; tester acknowledges each one
 
-### Frame format
+### Block format (KWP-71)
 
 ```
-[Format] [Target] [Source=0xF1] [SID] [Data...] [Checksum]
+[Length] [Counter] [Title] [Data...] [0x03]
 ```
 
-- **Format** = `0x80 | (SID + data length)`. Maximum payload: 63 bytes.
-- **Target** = ECU K-Line address
-- **Source** = `0xF1` (standardised tester address)
-- **Checksum** = sum of all preceding bytes, modulo 256
+- **Length** counts every byte after itself, including the 0x03 terminator
+- **Counter** increments with every block, shared by both sides
+- **Title** is the service ID (see below)
+- No checksum — instead, the receiver acknowledges **every byte except the terminator** by echoing its bitwise complement before the sender continues
+- When idle, tester and ECU exchange ACK blocks (title 0x09) continuously; if the exchange stops, the ECU ends the session
 
-### ECU addresses
+### Block titles used
+
+| Title | Direction | Meaning |
+|-------|-----------|---------|
+| 0x01 | request | Read RAM |
+| 0x02 | request | Write RAM |
+| 0x04 | request | Actuator (drive link) test |
+| 0x05 | request | Clear fault memory |
+| 0x06 | request | End communication |
+| 0x07 | request | Read fault memory |
+| 0x08 | request | Read ADC channel |
+| 0x09 | both | Acknowledge (also the keepalive) |
+| 0x0A | response | Not acknowledged (rejected) |
+| 0xF6 | response | ASCII data (ECU identification) |
+| 0xFB | response | RAM contents |
+| 0xFC | response | Fault codes |
+| 0xFD | response | ADC value |
+
+### ECU addresses (assumed — to be confirmed from the car)
 
 | ECU | Address |
 |-----|---------|
@@ -445,28 +504,43 @@ This section is for reference and troubleshooting; it is not required for normal
 | Airbag | 0x40 |
 | Alarm | 0x45 |
 
+If a module does not respond at its listed address, that address is likely wrong rather than the module missing — 5-baud init simply gets no answer from an unused address, so trying candidate addresses is harmless.
+
 ---
 
 ## 14. Troubleshooting
 
-### "Timeout: No sync byte received from ECU"
+### "K-Line timeout: no byte received" during Initialize
 
 The ECU did not respond to the 5-baud address. Check:
 
 - Ignition is ON (position II)
-- Adapter wiring is correct — TX to K-Line (pin 3) through the interface resistor, GND to chassis (pin 1)
+- Wiring is correct — K-Line to socket pin 1, ground to pin 2 (or the 19-pin adapter is fully seated)
 - The correct COM port is selected
 - The FTDI CDM driver is installed (check Device Manager)
 - The ECU fuse is intact (see wiring diagram for fuse box location)
-- There is no short to ground on the K-Line (measure resistance from pin 3 to pin 1 with ignition off — should be several kilohms)
+- The module is actually fitted and diagnosable on your model year (see the notes on each tab)
+- The ECU address may be wrong — see [Protocol notes](#13-protocol-notes)
 
-### "ECU error: Negative response (SID 0x7F)"
+### "Init failed: expected sync byte 0x55, got 0x.."
 
-The ECU rejected the request. This usually means the session was lost (timeout between frames) or the ECU does not support the requested service ID. Re-initialise the session and try again. If it persists on every request, the ECU may have a hardware fault or the K-Line bus has interference.
+The ECU answered, but the byte was mangled — almost always the wrong baud rate. Try 10400, then 4800, from the toolbar drop-down. The keyword bytes recorded in the trace log after a successful init identify the ECU's protocol variant.
+
+### "No bus echo for transmitted byte"
+
+Everything the application transmits must be heard back on the shared K-Line wire. No echo means the cable is not electrically on the bus: adapter not seated, broken K wire, or a non-KKL cable (a plain USB-serial adapter without a K-Line transceiver cannot work).
+
+### "ECU rejected request block (NACK)"
+
+The ECU is alive and the session works, but it refused that particular function. On this car that most often means the assumed RAM address / actuator channel for the button you pressed is wrong for the 928 — send the trace log so the assumption can be corrected.
 
 ### "Unexpected error: Access to port COM3 is denied"
 
 Another application (or a previous crashed instance) holds the COM port open. Check Task Manager for other instances of the application. Some FTDI utilities also hold the port open — close them.
+
+### Communication is unreliable on a MY1989+ car
+
+The digital instrument cluster sits on the same K-Line and its input capacitance is known to distort the bus on 1989-on cars — the JDS 928 tester documentation recommends temporarily disconnecting the cluster's K-Line feed if communication is marginal.
 
 ### Drive link tests do not produce any response
 

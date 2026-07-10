@@ -3,17 +3,25 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Modules;
 
+/// <summary>
+/// EZK mapped ignition ECU.
+/// UNVERIFIED ASSUMPTIONS: K-Line address, RAM addresses and data layout —
+/// validate against the car with the trace log.
+/// </summary>
 public sealed class EzkModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x12;
     public override string EcuName => "EZK Ignition Control";
 
-    public EzkModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed RAM layout: rpm(2) load(1) temp(1) coding(1) spare(1) throttle(1)
+    private const ushort RamSensorData = 0x0040;
+    private const ushort RamKnockCounts = 0x0060;
+
+    public EzkModule(IDiagnosticSession session) : base(session) { }
 
     public async Task<EzkSensorData> ReadSensorDataAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x01], ct: ct);
-        var d = parsed.Data;
+        var d = await ReadRamAsync(7, RamSensorData, ct);
         if (d.Length < 7)
             throw new InvalidOperationException("EZK: Insufficient sensor data bytes");
 
@@ -27,10 +35,10 @@ public sealed class EzkModule : BaseEcuModule
             KnockCountPerCylinder: new int[8]);
     }
 
+    /// <summary>Knock event counters, one byte per cylinder (V8: cylinders 1–8).</summary>
     public async Task<int[]> ReadKnockCountsAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x04], ct: ct);
-        var d = parsed.Data;
+        var d = await ReadRamAsync(8, RamKnockCounts, ct);
 
         var counts = new int[8];
         for (int i = 0; i < Math.Min(8, d.Length); i++)

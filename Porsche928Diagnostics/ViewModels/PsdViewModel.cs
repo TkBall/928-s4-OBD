@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class PsdViewModel : ViewModelBase
 {
     private readonly PsdModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
     private CancellationTokenSource? _bleedCts;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
@@ -22,7 +22,7 @@ public partial class PsdViewModel : ViewModelBase
     [ObservableProperty] private int _bleedSecondsRemaining;
     [ObservableProperty] private double _bleedProgressPercent;
 
-    public PsdViewModel(PsdModule module, Iso9141Session session)
+    public PsdViewModel(PsdModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

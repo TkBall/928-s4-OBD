@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class AlarmViewModel : ViewModelBase
 {
     private readonly AlarmModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
     public ObservableCollection<string> CountryCodeOptions { get; } = ["DE", "GB", "US", "FR", "IT", "JP"];
@@ -25,7 +25,7 @@ public partial class AlarmViewModel : ViewModelBase
     [ObservableProperty] private bool _gloveBoxOpen;
     [ObservableProperty] private bool _motionSensorActive;
 
-    public AlarmViewModel(AlarmModule module, Iso9141Session session)
+    public AlarmViewModel(AlarmModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

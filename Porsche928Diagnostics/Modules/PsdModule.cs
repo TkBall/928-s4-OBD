@@ -2,6 +2,11 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Modules;
 
+/// <summary>
+/// PSD (Porsche Slip Differential) ECU — electronic limited-slip control,
+/// physically housed with the ABS unit. Standard from MY1990.
+/// UNVERIFIED ASSUMPTIONS: K-Line address and actuator channel numbers.
+/// </summary>
 public sealed class PsdModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x28;
@@ -9,8 +14,20 @@ public sealed class PsdModule : BaseEcuModule
 
     private const int DefaultBleedDurationSeconds = 60;
 
-    public PsdModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed actuator channels.
+    private const byte ActuatorBleedPumpAndValve = 0x01;
+    private const byte ActuatorTransverseLock = 0x02;
+    private const byte ActuatorCancel = 0x00;
 
+    public PsdModule(IDiagnosticSession session) : base(session) { }
+
+    /// <summary>
+    /// Hydraulic bleed: activates the PSD pump and solenoid valve for the
+    /// given duration. The stop command is sent in a finally block so the
+    /// pump is commanded off even when the procedure is cancelled; if
+    /// communication is lost entirely, the ECU stops the actuator itself
+    /// when the session's block exchange dies.
+    /// </summary>
     public async Task StartBleedProcedureAsync(
         int durationSeconds = DefaultBleedDurationSeconds,
         IProgress<string>? progress = null,
@@ -20,7 +37,7 @@ public sealed class PsdModule : BaseEcuModule
 
         progress?.Report("Activating PSD hydraulic pump and solenoid valve...");
 
-        await SendAndVerifyAsync(sid: 0x30, data: [0x01, 0x01], ct: ct);
+        await ActuateAsync(ActuatorBleedPumpAndValve, ct);
 
         progress?.Report($"Bleed sequence active. Crack bleeder screw. Running for {durationSeconds}s.");
 
@@ -36,16 +53,15 @@ public sealed class PsdModule : BaseEcuModule
         finally
         {
             progress?.Report("Stopping bleed actuator — tighten bleeder screw now.");
-            var stopFrame = MessageFrame.Build(EcuAddress, sid: 0x30, data: [0x01, 0x00]);
-            await KLine.SendFrameAsync(stopFrame, timeoutMs: 2000, CancellationToken.None);
+            await ActuateAsync(ActuatorCancel, CancellationToken.None);
             progress?.Report("PSD bleed procedure complete.");
         }
     }
 
     public async Task CheckTransverseLockAsync(CancellationToken ct = default)
     {
-        await SendAndVerifyAsync(sid: 0x30, data: [0x02, 0x01], ct: ct);
+        await ActuateAsync(ActuatorTransverseLock, ct);
         await Task.Delay(3000, ct);
-        await SendAndVerifyAsync(sid: 0x30, data: [0x02, 0x00], ct: ct);
+        await ActuateAsync(ActuatorCancel, ct);
     }
 }

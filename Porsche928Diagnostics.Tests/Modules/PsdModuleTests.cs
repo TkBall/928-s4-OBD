@@ -5,15 +5,13 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Tests.Modules;
 
-public class PsdModuleTests
+public class PsdModuleTests : ModuleTestBase
 {
-    private readonly IKLineInterface _mock;
     private readonly PsdModule _psd;
 
     public PsdModuleTests()
     {
-        _mock = Substitute.For<IKLineInterface>();
-        _psd = new PsdModule(_mock);
+        _psd = new PsdModule(Session);
     }
 
     [Fact]
@@ -23,32 +21,32 @@ public class PsdModuleTests
     }
 
     [Fact]
-    public async Task StartBleedProcedureAsync_SendsActivateCommand()
+    public async Task StartBleedProcedureAsync_ActivatesThenAlwaysStops()
     {
-        var ackResponse = BuildResponseFrame(0x71, [0x01, 0x01]);
-        var stopResponse = BuildResponseFrame(0x71, [0x01, 0x00]);
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
 
-        _mock.SendFrameAsync(Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-             .Returns(Task.FromResult(ackResponse), Task.FromResult(stopResponse));
+        await _psd.StartBleedProcedureAsync(durationSeconds: 1);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await _psd.StartBleedProcedureAsync(durationSeconds: 0, progress: null, ct: cts.Token);
-
-        // First call should activate bleed (SID=0x30, data=[0x01, 0x01])
-        await _mock.Received().SendFrameAsync(
-            Arg.Is<byte[]>(f => f[3] == 0x30 && f[4] == 0x01 && f[5] == 0x01),
-            Arg.Any<int>(),
-            Arg.Any<CancellationToken>()
-        );
+        // Start on the pump channel (0x01), then the cancel channel (0x00)
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x01), Arg.Any<CancellationToken>());
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
     }
 
-    private static byte[] BuildResponseFrame(byte sid, byte[] data)
+    [Fact]
+    public async Task StartBleedProcedureAsync_Cancelled_StillSendsStop()
     {
-        byte format = (byte)(0x80 | (1 + data.Length));
-        var frame = new byte[4 + data.Length + 1];
-        frame[0] = format; frame[1] = 0x28; frame[2] = 0xF1; frame[3] = sid;
-        data.CopyTo(frame, 4);
-        frame[^1] = ChecksumHelper.Calculate(frame.AsSpan(0, frame.Length - 1));
-        return frame;
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await _psd.Invoking(p => p.StartBleedProcedureAsync(durationSeconds: 60, ct: cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
     }
 }

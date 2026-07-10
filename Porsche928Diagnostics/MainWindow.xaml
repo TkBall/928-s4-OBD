@@ -34,6 +34,16 @@
                               SelectedItem="{Binding SelectedPort}"
                               Width="100"
                               IsEnabled="{Binding IsDisconnected}"/>
+                    <TextBlock Text="BAUD"
+                               FontSize="10" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Text.Muted}"
+                               VerticalAlignment="Center"
+                               Margin="12,0,8,0"/>
+                    <ComboBox ItemsSource="{Binding AvailableBaudRates}"
+                              SelectedItem="{Binding SelectedBaudRate}"
+                              Width="80"
+                              IsEnabled="{Binding IsDisconnected}"
+                              ToolTip="9600 is the usual rate for Bosch ECUs of this era. If Initialize fails with a sync error, try another rate."/>
                     <Button Content="Refresh"
                             Command="{Binding RefreshPortsCommand}"
                             MinWidth="70" Margin="6,0,0,0"/>

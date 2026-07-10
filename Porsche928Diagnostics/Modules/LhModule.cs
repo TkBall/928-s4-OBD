@@ -4,134 +4,125 @@ using Porsche928Diagnostics.Protocol;
 namespace Porsche928Diagnostics.Modules;
 
 /// <summary>
-/// LH Jetronic 2.3 fuel injection ECU, K-Line address 0x11.
+/// LH Jetronic 2.3 fuel injection ECU.
 /// Supports: ECU ID, fault codes, drive links (tank vent/resonance flap/injectors/ISV),
 /// input signals (throttle/WOT/airco), actual values (battery voltage, temp, MAF, lambda),
-/// and the System Adaptation Program (SAP).
+/// and the idle/System Adaptation Program (SAP).
+///
+/// UNVERIFIED ASSUMPTIONS (validate on the car with the trace log):
+/// the K-Line address, the ADC channel numbers, the RAM addresses and the
+/// actuator channel numbers below. The 928's diagnostic data layout has never
+/// been publicly documented.
 /// </summary>
 public sealed class LhModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x11;
     public override string EcuName => "LH Jetronic 2.3";
 
-    public LhModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed ADC channels (Bosch convention: 0x01 = battery voltage,
+    // 0x03 = coolant/engine temperature — matches other Bosch ECUs of the era).
+    private const byte AdcBatteryVoltage = 0x01;
+    private const byte AdcMafVoltage = 0x02;
+    private const byte AdcEngineTemp = 0x03;
+    private const byte AdcLambdaVoltage = 0x04;
 
-    /// <summary>
-    /// Reads discrete switch/flag states via SID 0x21, PID 0x40.
-    /// Returns a single byte with individual bit flags.
-    /// </summary>
+    // Assumed RAM addresses.
+    private const ushort RamInputSwitches = 0x0040;
+    private const ushort RamEzkLinkStatus = 0x0041;
+    private const ushort RamSapStatus = 0x0050;
+
+    public LhModule(IDiagnosticSession session) : base(session) { }
+
+    /// <summary>Reads the discrete input switch states as a single bit field.</summary>
     public async Task<LhInputSignals> ReadInputSignalsAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x40], ct: ct);
-        if (parsed.Data.Length < 1)
-            throw new InvalidOperationException("LH: Empty input signals response");
-        return new LhInputSignals(parsed.Data[0]);
+        var data = await ReadRamAsync(1, RamInputSwitches, ct);
+        return new LhInputSignals(data[^1]);
     }
 
     /// <summary>
-    /// Reads static ECU sensor values via SID 0x21.
-    /// Battery voltage: RawByte × 0.065V.
-    /// Engine temp uses NTC thermistor lookup table (voltage drop → °C).
+    /// Reads static (ignition-on) values: battery voltage, engine temperature,
+    /// EZK synchronisation signal. Battery voltage: raw byte × 0.065 V (assumed
+    /// scale, matches Bosch practice of ~15 V full range over one byte).
     /// </summary>
     public async Task<LhActualValues> ReadActualValuesAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x01], ct: ct);
-        var d = parsed.Data;
-        if (d.Length < 4)
-            throw new InvalidOperationException("LH: Insufficient actual values data");
+        byte batteryRaw = await ReadAdcAsync(AdcBatteryVoltage, ct);
+        byte tempRaw = await ReadAdcAsync(AdcEngineTemp, ct);
+        var ezkData = await ReadRamAsync(1, RamEzkLinkStatus, ct);
 
-        double battery = d[0] * 0.065;
-        double refVolt = d[1] * (5.0 / 255.0);
-        bool ezkOn = d[2] != 0x00;
-        double tempC = NtcLookup(d[3]);
+        double battery = batteryRaw * 0.065;
+        double tempC = NtcLookup(tempRaw);
+        bool ezkOn = ezkData[^1] != 0x00;
 
-        return new LhActualValues(battery, refVolt, ezkOn, tempC,
+        return new LhActualValues(battery, 5.0, ezkOn, tempC,
             MafVoltage: 0, LambdaVoltage: 0, VehicleSpeedKph: 0,
             Coding4Cylinder: false, IsActiveReading: false);
     }
 
-    /// <summary>
-    /// Reads active (engine-running) values: MAF voltage, lambda, vehicle speed.
-    /// SID 0x21 with PID 0x02 for active readings.
-    /// </summary>
+    /// <summary>Reads active (engine-running) values: MAF voltage and lambda voltage.</summary>
     public async Task<LhActualValues> ReadActiveValuesAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x02], ct: ct);
-        var d = parsed.Data;
-        if (d.Length < 4)
-            throw new InvalidOperationException("LH: Insufficient active values data");
+        byte mafRaw = await ReadAdcAsync(AdcMafVoltage, ct);
+        byte lambdaRaw = await ReadAdcAsync(AdcLambdaVoltage, ct);
 
-        double mafVoltage = d[0] * (5.0 / 255.0);
-        double lambdaMv = d[1] * 5.0;
-        double speedKph = d[2] * 1.0;
-        bool coding4Cyl = (d[3] & 0x01) != 0;
+        double mafVoltage = mafRaw * (5.0 / 255.0);
+        double lambdaMv = lambdaRaw * 5.0;
 
         return new LhActualValues(0, 0, false, 0,
-            mafVoltage, lambdaMv, speedKph, coding4Cyl, IsActiveReading: true);
+            mafVoltage, lambdaMv, VehicleSpeedKph: 0,
+            Coding4Cylinder: false, IsActiveReading: true);
     }
 
     /// <summary>
-    /// Activates a drive link actuator via SID 0x30.
-    /// State byte 0x01 = active; 0x00 = stop.
+    /// Starts a drive link (actuator) test. In KWP-71 the actuator runs while
+    /// the session's block exchange continues.
     /// </summary>
     public async Task ActivateDriveLinkAsync(LhDriveLink link, CancellationToken ct = default)
     {
-        byte deviceId = (byte)link;
-        await SendAndVerifyAsync(sid: 0x30, data: [deviceId, 0x01], ct: ct);
-    }
-
-    public async Task StopDriveLinkAsync(LhDriveLink link, CancellationToken ct = default)
-    {
-        byte deviceId = (byte)link;
-        await SendAndVerifyAsync(sid: 0x30, data: [deviceId, 0x00], ct: ct);
+        await ActuateAsync((byte)link, ct);
     }
 
     /// <summary>
-    /// Executes the System Adaptation Program (SAP) via SID 0x31, PID 0x0A.
-    /// Engine must be at operating temperature and idling. The LH module
-    /// monitors the lambda closed-loop system and writes corrected base
-    /// injector pulse offsets to non-volatile RAM.
-    /// This process takes approximately 60 seconds; progress is reported via callback.
+    /// Stops a running drive link test. Channel 0x00 is assumed to be the
+    /// "cancel actuator test" channel.
+    /// </summary>
+    public async Task StopDriveLinkAsync(LhDriveLink link, CancellationToken ct = default)
+    {
+        await ActuateAsync(0x00, ct);
+    }
+
+    /// <summary>
+    /// Runs the idle / System Adaptation Program. Engine must be at operating
+    /// temperature and idling. Started as an actuator-test channel; progress
+    /// is polled from an assumed status byte in RAM (0x02 = complete).
     /// </summary>
     public async Task RunSystemAdaptationAsync(
         IProgress<string>? progress = null,
         CancellationToken ct = default)
     {
-        progress?.Report("Starting System Adaptation Program. Engine must be at operating temperature, idling.");
+        progress?.Report("Starting adaptation. Engine must be at operating temperature, idling.");
 
-        // SID 0x31 (Start Routine), PID 0x0A (Adaptation routine identifier)
-        var startFrame = MessageFrame.Build(EcuAddress, sid: 0x31, data: [0x0A]);
-        var startResponse = await KLine.SendFrameAsync(startFrame, timeoutMs: 3000, ct);
-        var startParsed = MessageFrame.Parse(startResponse);
-        if (!startParsed.IsValid)
-            throw new InvalidOperationException("LH: SAP start command rejected");
+        await ActuateAsync(0x0A, ct); // assumed adaptation channel
 
-        progress?.Report("SAP running — monitoring lambda closed-loop. Do not blip throttle.");
+        progress?.Report("Adaptation running — monitoring lambda closed-loop. Do not blip throttle.");
 
-        // Poll routine status every 5 seconds for up to 90 seconds
         var deadline = DateTime.UtcNow.AddSeconds(90);
         while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
         {
             await Task.Delay(5000, ct);
 
-            // SID 0x33 (Request Routine Results)
-            var pollFrame = MessageFrame.Build(EcuAddress, sid: 0x33, data: [0x0A]);
-            var pollResponse = await KLine.SendFrameAsync(pollFrame, timeoutMs: 2000, ct);
-            var pollParsed = MessageFrame.Parse(pollResponse);
-
-            if (pollParsed.IsValid && pollParsed.Data.Length > 0)
+            var statusData = await ReadRamAsync(1, RamSapStatus, ct);
+            byte status = statusData[^1];
+            if (status == 0x02)
             {
-                byte status = pollParsed.Data[0];
-                if (status == 0x02)
-                {
-                    progress?.Report("SAP complete. Adaptation values written to ECU non-volatile RAM.");
-                    return;
-                }
-                progress?.Report($"SAP in progress (status=0x{status:X2})...");
+                progress?.Report("Adaptation complete. Values written to ECU non-volatile RAM.");
+                return;
             }
+            progress?.Report($"Adaptation in progress (status=0x{status:X2})...");
         }
 
-        progress?.Report("SAP timed out. Check idle quality and retry.");
+        progress?.Report("Adaptation timed out. Check idle quality and retry.");
     }
 
     /// <summary>

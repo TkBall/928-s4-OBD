@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class LhViewModel : ViewModelBase
 {
     private readonly LhModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
 
@@ -27,7 +27,7 @@ public partial class LhViewModel : ViewModelBase
     [ObservableProperty] private double _lambdaVoltage;
     [ObservableProperty] private bool _sapRunning;
 
-    public LhViewModel(LhModule module, Iso9141Session session)
+    public LhViewModel(LhModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

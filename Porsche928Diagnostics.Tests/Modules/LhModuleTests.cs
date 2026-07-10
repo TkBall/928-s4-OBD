@@ -5,15 +5,13 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Tests.Modules;
 
-public class LhModuleTests
+public class LhModuleTests : ModuleTestBase
 {
-    private readonly IKLineInterface _mock;
     private readonly LhModule _lh;
 
     public LhModuleTests()
     {
-        _mock = Substitute.For<IKLineInterface>();
-        _lh = new LhModule(_mock);
+        _lh = new LhModule(Session);
     }
 
     [Fact]
@@ -25,27 +23,23 @@ public class LhModuleTests
     [Fact]
     public async Task ReadInputSignalsAsync_ParsesBitsCorrectly()
     {
-        // Arrange: SID 0x21 PID 0x40 response returns byte 0x05 (bits 0+2 set)
-        // Frame: [0x81, 0x11, 0xF1, 0x61, 0x05, CS]
-        // 0x81+0x11+0xF1+0x61+0x05 = 129+17+241+97+5 = 489 = 0x1E9 → 0xE9
-        byte[] response = [0x81, 0x11, 0xF1, 0x61, 0x05, 0xE9];
-        SetupMockResponse(response);
+        // RAM read returns switch byte 0x05: bits 0 (idle) and 2 (A/C) set
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x05]);
 
         var signals = await _lh.ReadInputSignalsAsync();
 
-        signals.ThrottleIdleSwitch.Should().BeTrue();    // bit 0
+        signals.ThrottleIdleSwitch.Should().BeTrue();      // bit 0
         signals.WideOpenThrottleSwitch.Should().BeFalse(); // bit 1
         signals.AircoCompressorDemand.Should().BeTrue();   // bit 2
         signals.IdleDropGearEngagement.Should().BeFalse(); // bit 3
     }
 
     [Fact]
-    public async Task ReadActualValuesAsync_ParsesBatteryVoltage()
+    public async Task ReadActualValuesAsync_ScalesBatteryVoltage()
     {
-        // Response data: [batteryRaw=0xD4=212, refVoltRaw, ezkOn, tempRaw]
-        // Battery = 212 * 0.065 = 13.78V
-        byte[] response = BuildResponseFrame(0x61, [0xD4, 0x4D, 0x01, 0x6A]);
-        SetupMockResponse(response);
+        // ADC reads: battery raw 0xD4 = 212 → 212 × 0.065 = 13.78 V
+        OnRequest(Kwp71Title.ReadAdcChannel, Kwp71Title.AdcValue, [0xD4]);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x01]); // EZK link active
 
         var values = await _lh.ReadActualValuesAsync();
 
@@ -54,50 +48,73 @@ public class LhModuleTests
     }
 
     [Fact]
-    public async Task ActivateDriveLinkAsync_SendsCorrectFrame()
+    public async Task ReadActiveValuesAsync_ScalesMafAndLambda()
     {
-        // Tank vent valve = device 0x01, activate = 0x01
-        byte[] ackResponse = BuildResponseFrame(0x71, [0x01]);
-        SetupMockResponse(ackResponse);
+        OnRequest(Kwp71Title.ReadAdcChannel, Kwp71Title.AdcValue, [0x80]); // 128 → 2.51 V / 640 mV
 
-        await _lh.ActivateDriveLinkAsync(LhDriveLink.TankVentValve);
+        var values = await _lh.ReadActiveValuesAsync();
 
-        await _mock.Received().SendFrameAsync(
-            Arg.Is<byte[]>(f => f[3] == 0x30 && f[4] == 0x01 && f[5] == 0x01),
-            Arg.Any<int>(),
-            Arg.Any<CancellationToken>()
-        );
+        values.MafVoltage.Should().BeApproximately(128 * 5.0 / 255.0, 0.01);
+        values.LambdaVoltage.Should().BeApproximately(128 * 5.0, 0.01);
+        values.IsActiveReading.Should().BeTrue();
     }
 
     [Fact]
-    public async Task StopDriveLinkAsync_SendsStopCommand()
+    public async Task ActivateDriveLinkAsync_SendsActuatorTestWithChannel()
     {
-        byte[] ackResponse = BuildResponseFrame(0x71, [0x01]);
-        SetupMockResponse(ackResponse);
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
 
-        await _lh.StopDriveLinkAsync(LhDriveLink.TankVentValve);
+        await _lh.ActivateDriveLinkAsync(LhDriveLink.TankVentValve);
 
-        await _mock.Received().SendFrameAsync(
-            Arg.Is<byte[]>(f => f[3] == 0x30 && f[4] == 0x01 && f[5] == 0x00),
-            Arg.Any<int>(),
-            Arg.Any<CancellationToken>()
-        );
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d.Length == 1 && d[0] == (byte)LhDriveLink.TankVentValve),
+            Arg.Any<CancellationToken>());
     }
 
-    private void SetupMockResponse(byte[] response)
+    [Fact]
+    public async Task ReadDtcsAsync_ParsesFiveByteFaultEntries()
     {
-        _mock.SendFrameAsync(Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-             .Returns(Task.FromResult(response));
+        // Two KWP-71 fault entries of 5 bytes each; second slot empty (0xFF)
+        OnRequest(Kwp71Title.ReadFaultMemory, Kwp71Title.FaultCodes,
+            [0x21, 0x04, 0xA0, 0x00, 0x01,
+             0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+
+        var dtcs = await _lh.ReadDtcsAsync();
+
+        dtcs.Should().ContainSingle();
+        dtcs[0].RawByte1.Should().Be(0x21);
+        dtcs[0].RawByte2.Should().Be(0x04);
     }
 
-    private static byte[] BuildResponseFrame(byte responseSid, byte[] data)
+    [Fact]
+    public async Task ClearDtcsAsync_SendsClearFaultMemory()
     {
-        // [Format=0x80|dataLen+1] [0x11] [0xF1] [SID] [Data...] [CS]
-        byte format = (byte)(0x80 | (1 + data.Length));
-        var frame = new byte[4 + data.Length + 1];
-        frame[0] = format; frame[1] = 0x11; frame[2] = 0xF1; frame[3] = responseSid;
-        data.CopyTo(frame, 4);
-        frame[^1] = ChecksumHelper.Calculate(frame.AsSpan(0, frame.Length - 1));
-        return frame;
+        OnRequestAckOnly(Kwp71Title.ClearFaultMemory);
+
+        await _lh.ClearDtcsAsync();
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ClearFaultMemory, Arg.Any<byte[]>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ReadEcuIdentificationAsync_ReturnsSessionIdentification()
+    {
+        Session.EcuAddress.Returns((byte)0x11);
+        Session.EcuIdentification.Returns(["928.617.123.00"]);
+
+        var id = await _lh.ReadEcuIdentificationAsync();
+
+        id.ToString().Should().Contain("928.617.123.00");
+    }
+
+    [Fact]
+    public async Task ReadEcuIdentificationAsync_WrongActiveSession_Throws()
+    {
+        Session.EcuAddress.Returns((byte)0x12); // EZK session active, not LH
+
+        await _lh.Invoking(m => m.ReadEcuIdentificationAsync())
+            .Should().ThrowAsync<InvalidOperationException>();
     }
 }

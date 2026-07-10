@@ -16,7 +16,7 @@ public abstract partial class ViewModelBase : ObservableObject
     // Overload that adds a synchronous port-open guard before the async work.
     // Returns immediately with an error message if the serial port is not open,
     // so the status bar updates instantly without waiting for a timeout.
-    protected Task RunBusyAsync(Func<Task> action, Protocol.Iso9141Session session, string busyMessage = "Working...")
+    protected Task RunBusyAsync(Func<Task> action, Protocol.IDiagnosticSession session, string busyMessage = "Working...")
     {
         if (!session.IsPortOpen)
         {

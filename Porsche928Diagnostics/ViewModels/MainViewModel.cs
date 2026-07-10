@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.IO.Ports;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,9 +12,20 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class MainViewModel : ViewModelBase
 {
     private readonly KLineInterface _kLine = new();
-    private readonly Iso9141Session _session;
+    private readonly Kwp71Session _session;
+    private StreamWriter? _traceWriter;
 
     public ObservableCollection<string> AvailablePorts { get; } = [];
+
+    /// <summary>
+    /// 9600 baud is the usual rate for KWP-71-era Bosch ECUs and the default.
+    /// 4800 and 10400 are offered because the 928 modules' rate has never been
+    /// publicly documented — if init fails with a sync error, try another rate.
+    /// </summary>
+    public ObservableCollection<int> AvailableBaudRates { get; } = [4800, 9600, 10400];
+
+    [ObservableProperty]
+    private int _selectedBaudRate = 9600;
 
     [ObservableProperty]
     private AppTheme _currentTheme = ThemeService.CurrentPreference;
@@ -44,13 +56,14 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel()
     {
-        _session = new Iso9141Session(_kLine);
-        Lh = new LhViewModel(new LhModule(_kLine), _session);
-        Ezk = new EzkViewModel(new EzkModule(_kLine), _session);
-        Psd = new PsdViewModel(new PsdModule(_kLine), _session);
-        Rdk = new RdkViewModel(new RdkModule(_kLine), _session);
-        Airbag = new AirbagViewModel(new AirbagModule(_kLine), _session);
-        Alarm = new AlarmViewModel(new AlarmModule(_kLine), _session);
+        _session = new Kwp71Session(_kLine);
+        _kLine.Trace += OnKLineTrace;
+        Lh = new LhViewModel(new LhModule(_session), _session);
+        Ezk = new EzkViewModel(new EzkModule(_session), _session);
+        Psd = new PsdViewModel(new PsdModule(_session), _session);
+        Rdk = new RdkViewModel(new RdkModule(_session), _session);
+        Airbag = new AirbagViewModel(new AirbagModule(_session), _session);
+        Alarm = new AlarmViewModel(new AlarmModule(_session), _session);
         DigitalDash = new DigitalDashViewModel(new DigitalDashModule());
 
         RefreshPorts();
@@ -72,9 +85,11 @@ public partial class MainViewModel : ViewModelBase
         if (SelectedPort is null) return;
         await RunBusyAsync(async () =>
         {
-            _kLine.Open(SelectedPort);
-            SetStatus($"Connected to {SelectedPort} at 10,400 baud.");
+            OpenTraceLog();
+            _kLine.Open(SelectedPort, SelectedBaudRate);
+            SetStatus($"Connected to {SelectedPort} at {SelectedBaudRate:N0} baud. Bus traffic is logged to {Path.GetFileName(TraceLogPath)}.");
             IsConnected = true;
+            await Task.CompletedTask;
         }, $"Opening {SelectedPort}...");
     }
 
@@ -85,7 +100,52 @@ public partial class MainViewModel : ViewModelBase
     {
         _session.Disconnect();
         _kLine.Close();
+        CloseTraceLog();
         IsConnected = false;
         SetStatus("Disconnected.");
+    }
+
+    // ---- K-Line trace log --------------------------------------------------
+    //
+    // Every byte on the bus is appended to a plain-text log next to the exe.
+    // Because the 928's diagnostic protocol has never been publicly
+    // documented, this log is the primary tool for validating (and where
+    // necessary correcting) the protocol assumptions against the real car.
+
+    public string TraceLogPath { get; private set; } = string.Empty;
+
+    private void OpenTraceLog()
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+            TraceLogPath = Path.Combine(dir, $"kline-trace-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+            _traceWriter = new StreamWriter(TraceLogPath, append: false) { AutoFlush = true };
+            _traceWriter.WriteLine($"# Porsche 928 K-Line trace, started {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _traceWriter = null; // e.g. exe folder read-only — trace is best-effort
+        }
+    }
+
+    private readonly object _traceLock = new();
+
+    private void OnKLineTrace(object? sender, KLineTraceEvent e)
+    {
+        // Trace events arrive from serial worker threads and the keepalive loop.
+        lock (_traceLock)
+        {
+            _traceWriter?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {e}");
+        }
+    }
+
+    private void CloseTraceLog()
+    {
+        lock (_traceLock)
+        {
+            _traceWriter?.Dispose();
+            _traceWriter = null;
+        }
     }
 }

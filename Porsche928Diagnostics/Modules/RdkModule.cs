@@ -3,17 +3,23 @@ using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Modules;
 
+/// <summary>
+/// RDK tyre pressure monitor ECU (option M482 in 1989; standard 1990–1992).
+/// UNVERIFIED ASSUMPTIONS: K-Line address, RAM address and data layout.
+/// </summary>
 public sealed class RdkModule : BaseEcuModule
 {
     public override byte EcuAddress => 0x30;
     public override string EcuName => "RDK Tire Pressure Monitor";
 
-    public RdkModule(IKLineInterface kLine) : base(kLine) { }
+    // Assumed RAM layout: switches(1) hfReceiver(1) absSpeeds(4)
+    private const ushort RamSensorData = 0x0040;
+
+    public RdkModule(IDiagnosticSession session) : base(session) { }
 
     public async Task<RdkSensorData> ReadSensorDataAsync(CancellationToken ct = default)
     {
-        var parsed = await SendAndVerifyAsync(sid: 0x21, data: [0x01], ct: ct);
-        var d = parsed.Data;
+        var d = await ReadRamAsync(6, RamSensorData, ct);
         if (d.Length < 1)
             throw new InvalidOperationException("RDK: Empty sensor response");
 

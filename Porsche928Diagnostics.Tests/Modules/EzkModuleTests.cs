@@ -1,19 +1,16 @@
 using FluentAssertions;
-using NSubstitute;
 using Porsche928Diagnostics.Modules;
 using Porsche928Diagnostics.Protocol;
 
 namespace Porsche928Diagnostics.Tests.Modules;
 
-public class EzkModuleTests
+public class EzkModuleTests : ModuleTestBase
 {
-    private readonly IKLineInterface _mock;
     private readonly EzkModule _ezk;
 
     public EzkModuleTests()
     {
-        _mock = Substitute.For<IKLineInterface>();
-        _ezk = new EzkModule(_mock);
+        _ezk = new EzkModule(Session);
     }
 
     [Fact]
@@ -23,46 +20,31 @@ public class EzkModuleTests
     }
 
     [Fact]
-    public async Task ReadSensorDataAsync_ParsesRpm()
+    public async Task ReadSensorDataAsync_ParsesRpmLoadTempAndCoding()
     {
-        // RPM = (high << 8 | low) = (0x0C << 8 | 0xA0) = 3232
-        byte[] response = BuildResponseFrame(0x61, [0x0C, 0xA0, 0x80, 0x6A, 0x01, 0x00, 0x01]);
-        SetupMockResponse(response);
+        // rpm 0x0BB8 = 3000, load 128, temp raw 160 → 160×0.75−40 = 80 °C,
+        // coding bit0=1 → Manual, spare, throttle active
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent,
+            [0x0B, 0xB8, 0x80, 0xA0, 0x01, 0x00, 0x01]);
 
         var data = await _ezk.ReadSensorDataAsync();
 
-        data.EngineRpm.Should().Be(3232);
-        data.LoadPercent.Should().BeApproximately(50.2, 0.5);
+        data.EngineRpm.Should().Be(3000);
+        data.LoadPercent.Should().BeApproximately(50.2, 0.1);
+        data.EngineTemperatureDegC.Should().BeApproximately(80.0, 0.1);
         data.TransmissionCoding.Should().Be("Manual");
+        data.ThrottleSignalActive.Should().BeTrue();
     }
 
     [Fact]
-    public async Task ReadKnockCountsAsync_ReturnsEightCylinders()
+    public async Task ReadKnockCountsAsync_ReturnsEightPerCylinderValues()
     {
-        byte[] knockBytes = [0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x07, 0x00];
-        byte[] response = BuildResponseFrame(0x61, knockBytes);
-        SetupMockResponse(response);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent,
+            [0, 1, 2, 3, 4, 5, 6, 7]);
 
         var counts = await _ezk.ReadKnockCountsAsync();
 
         counts.Should().HaveCount(8);
-        counts[1].Should().Be(3);
-        counts[6].Should().Be(7);
-    }
-
-    private void SetupMockResponse(byte[] response)
-    {
-        _mock.SendFrameAsync(Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-             .Returns(Task.FromResult(response));
-    }
-
-    private static byte[] BuildResponseFrame(byte sid, byte[] data)
-    {
-        byte format = (byte)(0x80 | (1 + data.Length));
-        var frame = new byte[4 + data.Length + 1];
-        frame[0] = format; frame[1] = 0x12; frame[2] = 0xF1; frame[3] = sid;
-        data.CopyTo(frame, 4);
-        frame[^1] = ChecksumHelper.Calculate(frame.AsSpan(0, frame.Length - 1));
-        return frame;
+        counts.Should().Equal(0, 1, 2, 3, 4, 5, 6, 7);
     }
 }

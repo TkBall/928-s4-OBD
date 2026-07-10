@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class AirbagViewModel : ViewModelBase
 {
     private readonly AirbagModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
 
@@ -23,7 +23,7 @@ public partial class AirbagViewModel : ViewModelBase
     [ObservableProperty] private bool _passengerBagFired;
     [ObservableProperty] private bool _seatbeltFired;
 
-    public AirbagViewModel(AirbagModule module, Iso9141Session session)
+    public AirbagViewModel(AirbagModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

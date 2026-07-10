@@ -11,7 +11,7 @@ namespace Porsche928Diagnostics.ViewModels;
 public partial class RdkViewModel : ViewModelBase
 {
     private readonly RdkModule _module;
-    private readonly Iso9141Session _session;
+    private readonly IDiagnosticSession _session;
 
     public ObservableCollection<DiagnosticTroubleCode> Dtcs { get; } = [];
 
@@ -23,7 +23,7 @@ public partial class RdkViewModel : ViewModelBase
     [ObservableProperty] private bool _rrPressureOk;
     [ObservableProperty] private bool _hfReceiverActive;
 
-    public RdkViewModel(RdkModule module, Iso9141Session session)
+    public RdkViewModel(RdkModule module, IDiagnosticSession session)
     {
         _module = module;
         _session = session;

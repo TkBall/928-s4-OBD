@@ -4,94 +4,121 @@ using Porsche928Diagnostics.Protocol;
 namespace Porsche928Diagnostics.Modules;
 
 /// <summary>
-/// Provides ReadEcuIdentification, ReadDtcs, and ClearDtcs for all ECU modules.
-/// Subclasses add module-specific commands.
+/// Provides the KWP-71 services shared by all ECU modules: identification,
+/// fault memory read/clear, and helpers for RAM/ADC reads and actuator tests.
 ///
-/// All methods assume an active ISO 9141-2 session has already been established
-/// by Iso9141Session.InitializeAsync() before being called.
+/// All methods assume an active session has already been established for this
+/// module's address by IDiagnosticSession.InitializeAsync().
+///
+/// IMPORTANT: the well-known KWP-71 block titles (read/clear fault memory,
+/// ACK, end) are family-standard, but the 928-specific payload layouts, RAM
+/// addresses and actuator channel numbers used by the subclasses have never
+/// been publicly documented — they are assumptions to be validated against
+/// the car using the trace log.
 /// </summary>
 public abstract class BaseEcuModule : IEcuModule
 {
-    protected readonly IKLineInterface KLine;
+    protected readonly IDiagnosticSession Session;
 
     public abstract byte EcuAddress { get; }
     public abstract string EcuName { get; }
 
-    protected BaseEcuModule(IKLineInterface kLine)
+    protected BaseEcuModule(IDiagnosticSession session)
     {
-        KLine = kLine;
+        Session = session;
     }
 
-    public async Task<EcuIdentification> ReadEcuIdentificationAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Returns the identification the ECU pushed during session init
+    /// (KWP-71 ECUs transmit their ID blocks unprompted after the keyword
+    /// handshake — there is no separate request).
+    /// </summary>
+    public Task<EcuIdentification> ReadEcuIdentificationAsync(CancellationToken ct = default)
     {
-        // SID 0x1A, Option 0x90 — returns chip code, Bosch part number, EPROM version
-        var frame = MessageFrame.Build(EcuAddress, sid: 0x1A, data: [0x90]);
-        var rawResponse = await KLine.SendFrameAsync(frame, timeoutMs: 2000, ct);
-        var parsed = MessageFrame.Parse(rawResponse);
-
-        if (!parsed.IsValid)
-            throw new InvalidOperationException($"{EcuName}: Invalid ECU ID response");
-
-        var data = parsed.Data;
-        string chip = data.Length >= 4 ? BitConverter.ToString(data[..4]).Replace("-", "") : "Unknown";
-        string part = data.Length >= 10 ? System.Text.Encoding.ASCII.GetString(data[4..10]).Trim() : "Unknown";
-        string eprom = data.Length >= 11 ? $"v{data[10]:X2}" : "Unknown";
-
-        return new EcuIdentification(chip, part, eprom, data);
+        if (!Session.IsConnected || Session.EcuAddress != EcuAddress)
+            throw new InvalidOperationException($"{EcuName}: no active session for this ECU.");
+        return Task.FromResult(new EcuIdentification(Session.EcuIdentification.ToArray()));
     }
 
     public async Task<IReadOnlyList<DiagnosticTroubleCode>> ReadDtcsAsync(CancellationToken ct = default)
     {
-        // SID 0x18 — returns stored fault code pairs
-        var frame = MessageFrame.Build(EcuAddress, sid: 0x18, data: []);
-        var rawResponse = await KLine.SendFrameAsync(frame, timeoutMs: 2000, ct);
-        var parsed = MessageFrame.Parse(rawResponse);
-
-        if (!parsed.IsValid)
-            throw new InvalidOperationException($"{EcuName}: Invalid DTC response");
+        var blocks = await Session.RequestAsync(Kwp71Title.ReadFaultMemory, [], ct);
 
         var dtcs = new List<DiagnosticTroubleCode>();
-        var data = parsed.Data;
-
-        // DTC pairs: first byte is fault code, second is occurrence counter / status
-        for (int i = 0; i + 1 < data.Length; i += 2)
+        foreach (var block in blocks)
         {
-            if (data[i] == 0x00) continue; // 0x00 0x00 = end of list / no fault
-            dtcs.Add(new DiagnosticTroubleCode(data[i], data[i + 1]));
+            if (block.Title != Kwp71Title.FaultCodes)
+                continue;
+            ParseFaultData(block.Data, dtcs);
         }
-
         return dtcs.AsReadOnly();
+    }
+
+    /// <summary>
+    /// KWP-71 fault memory entries are 5 bytes each (code hi, code lo,
+    /// status, and two frequency/condition bytes). An all-0xFF entry means
+    /// "no fault stored". If the data length doesn't divide by 5, fall back
+    /// to plain 2-byte pairs. Entry layout is an assumption for the 928.
+    /// </summary>
+    private static void ParseFaultData(byte[] data, List<DiagnosticTroubleCode> dtcs)
+    {
+        int unit = data.Length % 5 == 0 ? 5 : 2;
+        for (int i = 0; i + 1 < data.Length; i += unit)
+        {
+            byte b1 = data[i];
+            byte b2 = data[i + 1];
+            if ((b1 == 0xFF && b2 == 0xFF) || (b1 == 0x00 && b2 == 0x00))
+                continue; // empty slot / end of list
+            dtcs.Add(new DiagnosticTroubleCode(b1, b2));
+        }
     }
 
     public async Task ClearDtcsAsync(CancellationToken ct = default)
     {
-        // SID 0x14 — clears non-volatile fault RAM
-        var frame = MessageFrame.Build(EcuAddress, sid: 0x14, data: []);
-        var rawResponse = await KLine.SendFrameAsync(frame, timeoutMs: 2000, ct);
-        var parsed = MessageFrame.Parse(rawResponse);
-
-        if (!parsed.IsValid)
-            throw new InvalidOperationException($"{EcuName}: Clear DTC command rejected");
+        // The ECU answers with a plain ACK (no data) when the clear succeeds;
+        // RequestAsync throws on NACK.
+        await Session.RequestAsync(Kwp71Title.ClearFaultMemory, [], ct);
     }
 
-    /// <summary>
-    /// Sends a frame and validates the response. Throws on invalid checksum or negative response SID.
-    /// Negative response SID = 0x7F; second data byte is the original SID, third is error code.
-    /// </summary>
-    protected async Task<ParsedFrame> SendAndVerifyAsync(byte sid, byte[] data,
-        int timeoutMs = 2000, CancellationToken ct = default)
+    // ---- Helpers for subclasses -------------------------------------------
+
+    /// <summary>Reads <paramref name="count"/> bytes of ECU RAM at the given address.</summary>
+    protected async Task<byte[]> ReadRamAsync(byte count, ushort address, CancellationToken ct = default)
     {
-        var frame = MessageFrame.Build(EcuAddress, sid, data);
-        var raw = await KLine.SendFrameAsync(frame, timeoutMs, ct);
-        var parsed = MessageFrame.Parse(raw);
-
-        if (!parsed.IsValid)
-            throw new InvalidOperationException($"{EcuName}: Frame checksum invalid for SID 0x{sid:X2}");
-
-        if (parsed.ServiceId == 0x7F)
-            throw new InvalidOperationException(
-                $"{EcuName}: Negative response to SID 0x{sid:X2}, error code 0x{(parsed.Data.Length > 1 ? parsed.Data[1] : 0):X2}");
-
-        return parsed;
+        var blocks = await Session.RequestAsync(
+            Kwp71Title.ReadRam, [count, (byte)(address >> 8), (byte)(address & 0xFF)], ct);
+        var data = FirstDataBlock(blocks)
+            ?? throw new InvalidOperationException($"{EcuName}: ECU returned no data for RAM read 0x{address:X4}.");
+        return data;
     }
+
+    /// <summary>Reads one ADC channel (battery voltage, temperatures, ...).</summary>
+    protected async Task<byte> ReadAdcAsync(byte channel, CancellationToken ct = default)
+    {
+        var blocks = await Session.RequestAsync(Kwp71Title.ReadAdcChannel, [channel], ct);
+        var data = FirstDataBlock(blocks);
+        if (data is null || data.Length == 0)
+            throw new InvalidOperationException($"{EcuName}: ECU returned no data for ADC channel 0x{channel:X2}.");
+        return data[^1]; // ADC responses may repeat the channel number first
+    }
+
+    /// <summary>Starts an actuator (drive link) test on the given channel.</summary>
+    protected async Task ActuateAsync(byte channel, CancellationToken ct = default)
+    {
+        await Session.RequestAsync(Kwp71Title.ActuatorTest, [channel], ct);
+    }
+
+    /// <summary>Writes bytes to ECU RAM at the given address.</summary>
+    protected async Task WriteRamAsync(ushort address, byte[] bytes, CancellationToken ct = default)
+    {
+        var payload = new byte[3 + bytes.Length];
+        payload[0] = (byte)bytes.Length;
+        payload[1] = (byte)(address >> 8);
+        payload[2] = (byte)(address & 0xFF);
+        bytes.CopyTo(payload, 3);
+        await Session.RequestAsync(Kwp71Title.WriteRam, payload, ct);
+    }
+
+    private static byte[]? FirstDataBlock(IReadOnlyList<Kwp71Block> blocks)
+        => blocks.FirstOrDefault(b => b.Data.Length > 0)?.Data;
 }
