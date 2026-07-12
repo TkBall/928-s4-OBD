@@ -16,22 +16,23 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class LhModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x11;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x11);
     public override string EcuName => "LH Jetronic 2.3";
+    public override string MapKey => "LH";
 
     // Assumed ADC channels (Bosch convention: 0x01 = battery voltage,
     // 0x03 = coolant/engine temperature — matches other Bosch ECUs of the era).
-    private const byte AdcBatteryVoltage = 0x01;
-    private const byte AdcMafVoltage = 0x02;
-    private const byte AdcEngineTemp = 0x03;
-    private const byte AdcLambdaVoltage = 0x04;
+    private byte AdcBatteryVoltage => Map.GetByte(MapKey, "adc.batteryVoltage", 0x01);
+    private byte AdcMafVoltage => Map.GetByte(MapKey, "adc.mafVoltage", 0x02);
+    private byte AdcEngineTemp => Map.GetByte(MapKey, "adc.engineTemp", 0x03);
+    private byte AdcLambdaVoltage => Map.GetByte(MapKey, "adc.lambdaVoltage", 0x04);
 
     // Assumed RAM addresses.
-    private const ushort RamInputSwitches = 0x0040;
-    private const ushort RamEzkLinkStatus = 0x0041;
-    private const ushort RamSapStatus = 0x0050;
+    private ushort RamInputSwitches => Map.GetUShort(MapKey, "ram.inputSwitches", 0x0040);
+    private ushort RamEzkLinkStatus => Map.GetUShort(MapKey, "ram.ezkLinkStatus", 0x0041);
+    private ushort RamSapStatus => Map.GetUShort(MapKey, "ram.sapStatus", 0x0050);
 
-    public LhModule(IDiagnosticSession session) : base(session) { }
+    public LhModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     /// <summary>Reads the discrete input switch states as a single bit field.</summary>
     public async Task<LhInputSignals> ReadInputSignalsAsync(CancellationToken ct = default)
@@ -82,8 +83,17 @@ public sealed class LhModule : BaseEcuModule
     /// </summary>
     public async Task ActivateDriveLinkAsync(LhDriveLink link, CancellationToken ct = default)
     {
-        await ActuateAsync((byte)link, ct);
+        await ActuateAsync(DriveLinkChannel(link), ct);
     }
+
+    private byte DriveLinkChannel(LhDriveLink link) => link switch
+    {
+        LhDriveLink.TankVentValve => Map.GetByte(MapKey, "actuator.tankVentValve", 0x01),
+        LhDriveLink.ResonanceFlap => Map.GetByte(MapKey, "actuator.resonanceFlap", 0x02),
+        LhDriveLink.FuelInjectors => Map.GetByte(MapKey, "actuator.fuelInjectors", 0x03),
+        LhDriveLink.IdleStabilizerValve => Map.GetByte(MapKey, "actuator.idleStabilizerValve", 0x04),
+        _ => (byte)link,
+    };
 
     /// <summary>
     /// Stops the running drive link test. The cancel channel (0x00, assumed)
@@ -95,7 +105,7 @@ public sealed class LhModule : BaseEcuModule
     }
 
     // Assumed actuator channel that starts the adaptation program.
-    private const byte ActuatorSystemAdaptation = 0x0A;
+    private byte ActuatorSystemAdaptation => Map.GetByte(MapKey, "actuator.systemAdaptation", 0x0A);
 
     /// <summary>
     /// Runs the idle / System Adaptation Program. Engine must be at operating

@@ -10,14 +10,15 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class EzkModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x12;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x12);
     public override string EcuName => "EZK Ignition Control";
+    public override string MapKey => "EZK";
 
     // Assumed RAM layout: rpm(2) load(1) temp(1) coding(1) spare(1) throttle(1)
-    private const ushort RamSensorData = 0x0040;
-    private const ushort RamKnockCounts = 0x0060;
+    private ushort RamSensorData => Map.GetUShort(MapKey, "ram.sensorData", 0x0040);
+    private ushort RamKnockCounts => Map.GetUShort(MapKey, "ram.knockCounts", 0x0060);
 
-    public EzkModule(IDiagnosticSession session) : base(session) { }
+    public EzkModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     public async Task<EzkSensorData> ReadSensorDataAsync(CancellationToken ct = default)
     {

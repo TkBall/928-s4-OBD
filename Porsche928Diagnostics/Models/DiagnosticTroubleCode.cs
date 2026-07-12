@@ -39,6 +39,19 @@ public static class KnownDtcDescriptions
         { (0x44, 0x11), "Vehicle speed signal missing" },
     };
 
-    public static string TryGet(byte b1, byte b2) =>
-        _map.TryGetValue((b1, b2), out var desc) ? desc : "Unknown fault code";
+    private static IReadOnlyDictionary<(byte, byte), string>? _overlay;
+
+    /// <summary>
+    /// Installs descriptions from the protocol map (on-car discoveries).
+    /// Overlay entries win over the compiled table; pass null to clear.
+    /// </summary>
+    public static void SetOverlay(IReadOnlyDictionary<(byte, byte), string>? overlay)
+        => _overlay = overlay;
+
+    public static string TryGet(byte b1, byte b2)
+    {
+        if (_overlay is not null && _overlay.TryGetValue((b1, b2), out var custom))
+            return custom;
+        return _map.TryGetValue((b1, b2), out var desc) ? desc : "Unknown fault code";
+    }
 }

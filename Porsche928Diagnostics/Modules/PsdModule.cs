@@ -9,16 +9,17 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class PsdModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x28;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x28);
     public override string EcuName => "PSD Slip Differential";
+    public override string MapKey => "PSD";
 
     private const int DefaultBleedDurationSeconds = 60;
 
     // Assumed actuator channels.
-    private const byte ActuatorBleedPumpAndValve = 0x01;
-    private const byte ActuatorTransverseLock = 0x02;
+    private byte ActuatorBleedPumpAndValve => Map.GetByte(MapKey, "actuator.bleedPumpAndValve", 0x01);
+    private byte ActuatorTransverseLock => Map.GetByte(MapKey, "actuator.transverseLock", 0x02);
 
-    public PsdModule(IDiagnosticSession session) : base(session) { }
+    public PsdModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     /// <summary>
     /// One bleed progress report. SecondsRemaining is set on countdown ticks

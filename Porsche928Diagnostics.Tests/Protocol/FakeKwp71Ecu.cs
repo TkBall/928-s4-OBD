@@ -33,6 +33,12 @@ public sealed class FakeKwp71Ecu : IKLineInterface
 
     /// <summary>Simulates the bus going dead: all reads and writes time out.</summary>
     public bool FailAllIo { get; set; }
+
+    /// <summary>
+    /// When set, only these 5-baud addresses answer the init; others stay
+    /// silent (as an unused address does on the real bus).
+    /// </summary>
+    public HashSet<byte>? RespondToAddresses { get; set; }
     public bool ConfirmAddressIso9141Style { get; set; } // also send ~address before first block
     public List<byte[]> IdentificationBlocks { get; } = [[Kwp71Title.AsciiData, .. "928.617.123.00"u8]];
 
@@ -66,6 +72,11 @@ public sealed class FakeKwp71Ecu : IKLineInterface
     {
         InitAddressReceived = b;
         _rx.Clear();
+        if (RespondToAddresses is not null && !RespondToAddresses.Contains(b))
+        {
+            _state = State.Idle; // nobody home at this address
+            return;
+        }
         _rx.Enqueue(0x55);
         _rx.Enqueue(KeyWord1);
         _rx.Enqueue(KeyWord2);

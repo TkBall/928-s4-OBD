@@ -9,13 +9,14 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class RdkModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x30;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x30);
     public override string EcuName => "RDK Tire Pressure Monitor";
+    public override string MapKey => "RDK";
 
     // Assumed RAM layout: switches(1) hfReceiver(1) absSpeeds(4)
-    private const ushort RamSensorData = 0x0040;
+    private ushort RamSensorData => Map.GetUShort(MapKey, "ram.sensorData", 0x0040);
 
-    public RdkModule(IDiagnosticSession session) : base(session) { }
+    public RdkModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     public async Task<RdkSensorData> ReadSensorDataAsync(CancellationToken ct = default)
     {

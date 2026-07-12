@@ -9,16 +9,17 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class AirbagModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x40;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x40);
     public override string EcuName => "Airbag (TRW)";
+    public override string MapKey => "AIRBAG";
 
     // Assumed RAM layout: downtime(3, big-endian seconds) crashFlags(1).
     // Crash flag bits (assumed): 0 driver bag fired, 1 passenger bag fired,
     // 2 seatbelt pretensioner fired, 3 crash event recorded without
     // deployment (the ECU logs hard decelerations below the firing threshold).
-    private const ushort RamAirbagData = 0x0040;
+    private ushort RamAirbagData => Map.GetUShort(MapKey, "ram.airbagData", 0x0040);
 
-    public AirbagModule(IDiagnosticSession session) : base(session) { }
+    public AirbagModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     public async Task<AirbagData> ReadAirbagDataAsync(CancellationToken ct = default)
     {

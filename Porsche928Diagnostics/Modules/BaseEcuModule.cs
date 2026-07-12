@@ -20,12 +20,23 @@ public abstract class BaseEcuModule : IEcuModule
 {
     protected readonly IDiagnosticSession Session;
 
+    /// <summary>
+    /// The protocol map every 928-specific number is read through, so on-car
+    /// discoveries override the compiled defaults without a rebuild. Modules
+    /// share one map in the app; tests get a private empty one by default.
+    /// </summary>
+    protected readonly ProtocolMap Map;
+
     public abstract byte EcuAddress { get; }
     public abstract string EcuName { get; }
 
-    protected BaseEcuModule(IDiagnosticSession session)
+    /// <summary>Short stable key for this module in the protocol map ("LH", "EZK", ...).</summary>
+    public abstract string MapKey { get; }
+
+    protected BaseEcuModule(IDiagnosticSession session, ProtocolMap? map = null)
     {
         Session = session;
+        Map = map ?? new ProtocolMap();
     }
 
     /// <summary>

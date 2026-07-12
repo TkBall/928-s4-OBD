@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Ports;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Porsche928Diagnostics.Models;
 using Porsche928Diagnostics.Modules;
 using Porsche928Diagnostics.Protocol;
 using Porsche928Diagnostics.Theme;
@@ -46,6 +47,9 @@ public partial class MainViewModel : ViewModelBase
 
     public bool IsDisconnected => !IsConnected;
 
+    private readonly ProtocolMap _protocolMap;
+    private readonly string _protocolMapPath;
+
     public LhViewModel Lh { get; }
     public EzkViewModel Ezk { get; }
     public PsdViewModel Psd { get; }
@@ -53,18 +57,38 @@ public partial class MainViewModel : ViewModelBase
     public AirbagViewModel Airbag { get; }
     public AlarmViewModel Alarm { get; }
     public DigitalDashViewModel DigitalDash { get; }
+    public DiscoveryViewModel Discovery { get; }
 
     public MainViewModel()
     {
         _session = new Kwp71Session(_kLine);
         _kLine.Trace += OnKLineTrace;
-        Lh = new LhViewModel(new LhModule(_session), _session);
-        Ezk = new EzkViewModel(new EzkModule(_session), _session);
-        Psd = new PsdViewModel(new PsdModule(_session), _session);
-        Rdk = new RdkViewModel(new RdkModule(_session), _session);
-        Airbag = new AirbagViewModel(new AirbagModule(_session), _session);
-        Alarm = new AlarmViewModel(new AlarmModule(_session), _session);
+
+        // Every 928-specific number flows through the protocol map, so
+        // on-car discoveries (or hand edits to the JSON) override the
+        // compiled assumptions without a rebuild.
+        _protocolMapPath = Path.Combine(
+            Path.GetDirectoryName(Environment.ProcessPath) ?? ".", "protocol-map.json");
+        _protocolMap = ProtocolMap.Load(_protocolMapPath);
+        KnownDtcDescriptions.SetOverlay(_protocolMap.GetFaultCodeDescriptions());
+
+        var lhModule = new LhModule(_session, _protocolMap);
+        var ezkModule = new EzkModule(_session, _protocolMap);
+        var psdModule = new PsdModule(_session, _protocolMap);
+        var rdkModule = new RdkModule(_session, _protocolMap);
+        var airbagModule = new AirbagModule(_session, _protocolMap);
+        var alarmModule = new AlarmModule(_session, _protocolMap);
+
+        Lh = new LhViewModel(lhModule, _session);
+        Ezk = new EzkViewModel(ezkModule, _session);
+        Psd = new PsdViewModel(psdModule, _session);
+        Rdk = new RdkViewModel(rdkModule, _session);
+        Airbag = new AirbagViewModel(airbagModule, _session);
+        Alarm = new AlarmViewModel(alarmModule, _session);
         DigitalDash = new DigitalDashViewModel(new DigitalDashModule());
+        Discovery = new DiscoveryViewModel(
+            _session, new BusScanner(_session), _protocolMap, _protocolMapPath,
+            [lhModule, ezkModule, psdModule, rdkModule, airbagModule, alarmModule]);
 
         RefreshPorts();
     }
@@ -128,6 +152,9 @@ public partial class MainViewModel : ViewModelBase
         _session.Disconnect();
         _kLine.Close();
         CloseTraceLog();
+        // Persist any assumptions the modules recorded this run — the map
+        // file then documents everything the app currently believes.
+        _protocolMap.Save(_protocolMapPath);
     }
 
     // ---- K-Line trace log --------------------------------------------------

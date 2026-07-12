@@ -10,14 +10,15 @@ namespace Porsche928Diagnostics.Modules;
 /// </summary>
 public sealed class AlarmModule : BaseEcuModule
 {
-    public override byte EcuAddress => 0x45;
+    public override byte EcuAddress => Map.GetAddress(MapKey, 0x45);
     public override string EcuName => "Alarm System";
+    public override string MapKey => "ALARM";
 
     // Assumed RAM layout: switches(1) countryCode(2 ASCII)
-    private const ushort RamAlarmData = 0x0040;
-    private const ushort RamCountryCode = 0x0041;
+    private ushort RamAlarmData => Map.GetUShort(MapKey, "ram.alarmData", 0x0040);
+    private ushort RamCountryCode => Map.GetUShort(MapKey, "ram.countryCode", 0x0041);
 
-    public AlarmModule(IDiagnosticSession session) : base(session) { }
+    public AlarmModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
     public async Task<AlarmData> ReadAlarmDataAsync(CancellationToken ct = default)
     {
@@ -48,8 +49,17 @@ public sealed class AlarmModule : BaseEcuModule
 
     public async Task ActivateDriveLinkAsync(AlarmDriveLink link, CancellationToken ct = default)
     {
-        await ActuateAsync((byte)link, ct);
+        await ActuateAsync(DriveLinkChannel(link), ct);
     }
+
+    private byte DriveLinkChannel(AlarmDriveLink link) => link switch
+    {
+        AlarmDriveLink.Horn => Map.GetByte(MapKey, "actuator.horn", 0x01),
+        AlarmDriveLink.Indicators => Map.GetByte(MapKey, "actuator.indicators", 0x02),
+        AlarmDriveLink.InteriorLights => Map.GetByte(MapKey, "actuator.interiorLights", 0x03),
+        AlarmDriveLink.CentralLock => Map.GetByte(MapKey, "actuator.centralLock", 0x04),
+        _ => (byte)link,
+    };
 
     /// <summary>
     /// Stops the running drive link test. The cancel channel (0x00, assumed)
@@ -62,11 +72,11 @@ public sealed class AlarmModule : BaseEcuModule
 
     /// <summary>Sounds the horn briefly (2 s default), stop guaranteed.</summary>
     public Task TestHornAsync(TimeSpan? duration = null, CancellationToken ct = default)
-        => ActuateTimedAsync((byte)AlarmDriveLink.Horn, duration ?? TimeSpan.FromSeconds(2), ct);
+        => ActuateTimedAsync(DriveLinkChannel(AlarmDriveLink.Horn), duration ?? TimeSpan.FromSeconds(2), ct);
 
     /// <summary>Flashes the indicators briefly (3 s default), stop guaranteed.</summary>
     public Task FlashIndicatorsAsync(TimeSpan? duration = null, CancellationToken ct = default)
-        => ActuateTimedAsync((byte)AlarmDriveLink.Indicators, duration ?? TimeSpan.FromSeconds(3), ct);
+        => ActuateTimedAsync(DriveLinkChannel(AlarmDriveLink.Indicators), duration ?? TimeSpan.FromSeconds(3), ct);
 }
 
 public enum AlarmDriveLink : byte
