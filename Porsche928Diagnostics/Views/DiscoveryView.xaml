@@ -64,6 +64,180 @@
                     </StackPanel>
                 </Border>
 
+                <!-- CHANNEL EXPLORER -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="CHANNEL EXPLORER — FIND LIVE-DATA CHANNELS" Style="{StaticResource SectionHeader}"/>
+                        <Border Style="{StaticResource AlertBanner}">
+                            <TextBlock Foreground="{DynamicResource Amber.Text}" FontSize="12" TextWrapping="Wrap"
+                                       Text="ℹ The grid polls continuously while you change something physical — blip the throttle, open a door, rev to 2000 rpm — and the cell that reacts is highlighted. NACK cells don't exist on this ECU. When you've identified a channel, assign it to its map key (e.g. adc.mafVoltage) below."/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <TextBlock Text="ECU address:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <TextBox Text="{Binding ExploreAddressText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="56" VerticalAlignment="Center" FontFamily="Consolas"/>
+                            <Button Content="▶ ADC Sweep 0x00–0x1F" Command="{Binding StartAdcSweepCommand}"
+                                    Style="{StaticResource Btn.Primary}" Margin="10,0,0,0"/>
+                            <Border Width="1" Background="{DynamicResource Border.Default}" Margin="10,4"/>
+                            <TextBlock Text="RAM window start:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <TextBox Text="{Binding RamStartText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="70" VerticalAlignment="Center" FontFamily="Consolas"/>
+                            <Button Content="▶ RAM Poll (16 bytes)" Command="{Binding StartRamPollCommand}" Margin="6,0,0,0"/>
+                            <Button Content="■ Stop" Command="{Binding StopExplorerCommand}"
+                                    Style="{StaticResource Btn.Danger}" Margin="10,0,0,0"
+                                    Visibility="{Binding ExplorerRunning, Converter={StaticResource BoolToVisConverter}}"/>
+                        </StackPanel>
+
+                        <TextBlock Text="ADC CHANNELS" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text.Muted}" Margin="0,0,0,4"/>
+                        <ListBox ItemsSource="{Binding AdcCells}" SelectedItem="{Binding SelectedAdcCell}"
+                                 BorderThickness="0" Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="6,3" Margin="2" CornerRadius="4" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Border.Default}"/>
+                                                <Setter Property="Background" Value="{DynamicResource Bg.CardRaised}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Changed}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Supported}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.35"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" FontFamily="Consolas" FontSize="10"
+                                                       Foreground="{DynamicResource Text.Muted}"/>
+                                            <TextBlock Text="{Binding ValueText}" FontFamily="Consolas" FontSize="12"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock Text="RAM WINDOW" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text.Muted}" Margin="0,8,0,4"/>
+                        <ItemsControl ItemsSource="{Binding RamCells}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="6,3" Margin="2" CornerRadius="4" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Border.Default}"/>
+                                                <Setter Property="Background" Value="{DynamicResource Bg.CardRaised}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Changed}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" FontFamily="Consolas" FontSize="10"
+                                                       Foreground="{DynamicResource Text.Muted}"/>
+                                            <TextBlock Text="{Binding ValueText}" FontFamily="Consolas" FontSize="12"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock Text="Assign to:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <ComboBox ItemsSource="{Binding ModuleKeys}" SelectedItem="{Binding SelectedAssignModule}" Width="90"/>
+                            <TextBox Text="{Binding AssignKeyText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="180" Margin="6,0,0,0" VerticalAlignment="Center" FontFamily="Consolas"
+                                     ToolTip="Map key, e.g. adc.mafVoltage or ram.inputSwitches"/>
+                            <Button Content="Assign Selected ADC Cell" Command="{Binding AssignAdcChannelCommand}"
+                                    Style="{StaticResource Btn.Small}" Margin="8,0,0,0"/>
+                            <Button Content="Assign RAM Start" Command="{Binding AssignRamAddressCommand}"
+                                    Style="{StaticResource Btn.Small}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- FAULT CODE CAPTURE -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="FAULT CODE CAPTURE — LEARN CODE MEANINGS BY PROVOCATION" Style="{StaticResource SectionHeader}"/>
+                        <Border Style="{StaticResource AlertBanner}">
+                            <TextBlock Foreground="{DynamicResource Amber.Text}" FontSize="12" TextWrapping="Wrap"
+                                       Text="ℹ Capture a baseline of stored codes, then cause a known fault (e.g. unplug the MAF with ignition ON), capture again — the difference is the code for exactly that fault. Describe it and save; the description is used everywhere from then on. Reconnect the sensor and clear codes afterwards."/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <ComboBox ItemsSource="{Binding ModuleKeys}" SelectedItem="{Binding SelectedFaultModule}" Width="90"/>
+                            <Button Content="1 · Capture Baseline" Command="{Binding CaptureFaultBaselineCommand}"
+                                    Style="{StaticResource Btn.Primary}" Margin="8,0,0,0"/>
+                            <Button Content="2 · Capture New Faults" Command="{Binding CaptureNewFaultsCommand}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding NewFaults}" SelectedItem="{Binding SelectedNewFault}" MaxHeight="110">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding .}" FontFamily="Consolas" FontSize="12"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBox Text="{Binding FaultDescriptionText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="420" VerticalAlignment="Center"
+                                     ToolTip="What did you provoke? e.g. 'Air mass meter unplugged'"/>
+                            <Button Content="3 · Save Description" Command="{Binding SaveFaultDescriptionCommand}"
+                                    Style="{StaticResource Btn.Primary}" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ACTUATOR PROBE -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="ACTUATOR PROBE — IDENTIFY DRIVE LINK CHANNELS" Style="{StaticResource SectionHeader}"/>
+                        <Border Style="{StaticResource DangerBanner}">
+                            <StackPanel>
+                                <TextBlock Text="⚠  MANUAL ONLY — YOU DO NOT KNOW WHAT THE CHANNEL DRIVES" Foreground="{DynamicResource Alert.Text}"
+                                           FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                                <TextBlock Foreground="{DynamicResource Text.Secondary}" FontSize="12" TextWrapping="Wrap"
+                                           Text="One brief pulse per click, stop guaranteed. Engine OFF. Listen and watch for what clicks or moves, then assign the channel. The airbag ECU is excluded — probing it is forbidden in code, not just here."/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <ComboBox ItemsSource="{Binding ProbeModuleKeys}" SelectedItem="{Binding SelectedProbeModule}" Width="90"/>
+                            <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="10,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <TextBox Text="{Binding ProbeChannelText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="56" VerticalAlignment="Center" FontFamily="Consolas"/>
+                            <TextBlock Text="Duration (ms):" VerticalAlignment="Center" Margin="10,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <TextBox Text="{Binding ProbeDurationMs, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="56" VerticalAlignment="Center" FontFamily="Consolas"/>
+                            <Button Content="⚡ Pulse Channel" Command="{Binding ProbeActuatorCommand}"
+                                    Style="{StaticResource Btn.Safety}" Margin="10,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="It was the:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
+                            <TextBox Text="{Binding ProbeKeyText, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="200" VerticalAlignment="Center" FontFamily="Consolas"
+                                     ToolTip="Map key, e.g. actuator.tankVentValve"/>
+                            <Button Content="Assign Channel" Command="{Binding AssignProbeChannelCommand}"
+                                    Style="{StaticResource Btn.Small}" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
         </ScrollViewer>
 

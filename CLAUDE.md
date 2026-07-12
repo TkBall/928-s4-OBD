@@ -27,8 +27,9 @@ Tests use xUnit + FluentAssertions + NSubstitute. `net8.0-windows` with `UseWPF`
 
 Consequences for any change you make:
 - Never present an assumed address/channel/code as verified, in code comments, UI text, or the README. Preserve the existing "assumption — validate against the car" comments; add the same caveat to any new guessed value.
+- **Every 928-specific number flows through `Protocol/ProtocolMap`** (`protocol-map.json` next to the exe): compiled values are fallbacks, file entries override them live, and each entry carries `assumed`/`verified` provenance. A new module constant must be a map-backed property (`Map.GetByte(MapKey, "kind.name", fallback)`), never a bare `const` — otherwise it can't be corrected without a rebuild. The Discovery tab (bus scan, channel explorer, fault capture, actuator probe — see README §15) writes verified entries; `AirbagModule.ProbeActuatorAsync` throws by design and must stay that way.
 - The ground truth mechanism is the bus trace log (`kline-trace-<timestamp>.log`, written next to the exe while connected). Diagnostic reasoning about on-car failures starts from that log, not from the code.
-- Correctness can only be verified against the fake ECU in tests (`Porsche928Diagnostics.Tests/Protocol/FakeKwp71Ecu.cs`), which simulates byte-level KWP-71 behaviour including echoes and complement handshaking. On-car behaviour is unverifiable without the car — say so when it matters.
+- Correctness can only be verified against the fake ECU in tests (`Porsche928Diagnostics.Tests/Protocol/FakeKwp71Ecu.cs`), which simulates byte-level KWP-71 behaviour including echoes, complement handshaking, per-address silence, and bus death. On-car behaviour is unverifiable without the car — say so when it matters.
 
 ## Architecture
 

@@ -190,6 +190,17 @@ public abstract class BaseEcuModule : IEcuModule
                 stopFailure);
     }
 
+    /// <summary>
+    /// Discovery probe: pulses an arbitrary actuator channel briefly with the
+    /// guaranteed stop, so the operator can identify channels by ear/eye.
+    /// Duration is clamped to 5 s. AirbagModule forbids this entirely.
+    /// </summary>
+    public virtual Task ProbeActuatorAsync(byte channel, TimeSpan duration, CancellationToken ct = default)
+    {
+        var clamped = duration > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : duration;
+        return ActuateTimedAsync(channel, clamped, ct);
+    }
+
     /// <summary>Writes bytes to ECU RAM at the given address.</summary>
     protected async Task WriteRamAsync(ushort address, byte[] bytes, CancellationToken ct = default)
     {

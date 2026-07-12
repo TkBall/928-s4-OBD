@@ -156,6 +156,12 @@ public sealed class FakeKwp71Ecu : IKLineInterface
         _testerBlock.Clear();
         _testerBlockLength = -1;
 
+        // A fresh request means the tester abandoned the previous exchange
+        // (it never ACK-drains after a NACK, for instance). A real ECU
+        // answers each new request fresh — drop any stale queued blocks.
+        if (title != Kwp71Title.Acknowledge)
+            _pendingBlocks.Clear();
+
         if (_pendingBlocks.Count == 0)
         {
             _receivedRequests.Add((title, data));

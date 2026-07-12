@@ -81,6 +81,39 @@ public class SessionAddressGuardTests : ModuleTestBase
     }
 
     [Fact]
+    public async Task ProbeActuator_PulsesChannelThenAlwaysStops()
+    {
+        Session.EcuAddress.Returns((byte)0x11);
+        var lh = new LhModule(Session);
+        Session.RequestAsync(Kwp71Title.ActuatorTest, Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Kwp71Block>>([]));
+
+        await lh.ProbeActuatorAsync(0x07, TimeSpan.FromMilliseconds(50));
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x07), Arg.Any<CancellationToken>());
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProbeActuator_OnAirbagEcu_IsForbiddenAndSendsNothing()
+    {
+        // Blind actuator probing on the airbag ECU is unthinkable — a wrong
+        // channel could command a squib circuit. Enforced in code, not UI.
+        Session.EcuAddress.Returns((byte)0x40);
+        var airbag = new AirbagModule(Session);
+
+        await airbag.Invoking(a => a.ProbeActuatorAsync(0x01, TimeSpan.FromMilliseconds(50)))
+            .Should().ThrowAsync<NotSupportedException>();
+
+        await Session.DidNotReceive().RequestAsync(
+            Arg.Any<byte>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task NoConnectedSession_ThrowsAndSendsNothing()
     {
         Session.IsConnected.Returns(false);

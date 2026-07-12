@@ -22,6 +22,7 @@ There's a single release in the release folder marked DANGEROUS, because this is
 12. [Fault code reference](#12-fault-code-reference)
 13. [Protocol notes](#13-protocol-notes)
 14. [Troubleshooting](#14-troubleshooting)
+15. [Protocol discovery and the protocol map](#15-protocol-discovery-and-the-protocol-map)
 
 ---
 
@@ -553,3 +554,31 @@ Check PSD hydraulic pump fuse (see car wiring diagram). Verify the PSD ECU sessi
 ### Digital dash self-test does not start
 
 Verify the ignition is ON before grounding pin 6. The ground must be held for at least 2.5 seconds — a brief touch is not enough. The cluster microcontroller is the trigger point, not the diagnostic ECU, so K-Line connection state has no bearing on this test.
+
+---
+
+## 15. Protocol discovery and the protocol map
+
+Every 928-specific number this application assumes — the six ECU addresses, the ADC channel and RAM address behind each live-data button, the actuator channel numbers, and the fault-code meanings — lives in **`protocol-map.json`** next to the exe. The compiled values are only fallbacks: anything in the file overrides them, **immediately, with no rebuild and no restart**. Each entry is tagged `assumed` (unverified guess) or `verified` (confirmed on a real car, with a date). The file is created automatically and fills itself in as you use the app, so it always documents exactly what the app currently believes. It is plain JSON — hand-edit it, diff it, and share it with other 928 owners.
+
+The **Discovery** tab corrects the assumptions on the car:
+
+### Bus scan — find the real ECU addresses
+
+Probes each candidate address with a 5-baud init. An unused address simply never answers (harmless — this is what the factory tester does); a responder pushes its Bosch part number, which identifies the module. Scan the curated candidate list first (a couple of minutes); the full 0x01–0x7F sweep takes under ten. Select a responder, tell the app which module it is, and the verified address is saved and used from that moment on. You can also probe a single address.
+
+### Channel explorer — find the live-data channels
+
+Polls ADC channels 0x00–0x1F (or a 16-byte RAM window) continuously in a grid. Channels the ECU rejects (NACK) are greyed out — they don't exist. Change something physical and watch which cell highlights as changed: blip the throttle (MAF/load), watch the slow monotonic climb from cold start (engine temperature), rev to 2000 rpm (battery voltage rises ~0.5 V with the alternator), press the pedal to the floor (WOT switch bit). Assign the identified channel to its map key (e.g. `adc.mafVoltage`).
+
+### Fault code capture — learn code meanings by provocation
+
+The only ground truth for fault-code bytes is causing a known fault. Capture a baseline of stored codes, provoke the fault (e.g. unplug the air mass meter with ignition ON), capture again — the difference is the code for exactly that fault. Describe it and save; the description is displayed everywhere from then on. Reconnect the sensor and clear codes afterwards. Codes may need an ignition cycle to be logged.
+
+### Actuator probe — identify drive link channels
+
+Strictly manual: one brief pulse per click (duration clamped to 5 s) with the stop command guaranteed on every exit path. You do not know what an unprobed channel drives, so: engine OFF, be ready to observe, one channel at a time. **The airbag ECU is excluded from probing at the code level** — an unknown channel there could command a squib circuit.
+
+### What still needs the trace log
+
+Discovery can correct every *number*, but not the protocol mechanics themselves. If a module answers the scan yet the handshake or block exchange fails oddly (wrong keywords, framing errors at all baud rates), that is a code-level protocol variant issue — capture the `kline-trace-*.log` and open an issue with it.

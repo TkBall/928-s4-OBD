@@ -21,6 +21,14 @@ public sealed class AirbagModule : BaseEcuModule
 
     public AirbagModule(IDiagnosticSession session, ProtocolMap? map = null) : base(session, map) { }
 
+    /// <summary>
+    /// Never. An unknown actuator channel on this ECU could command a squib
+    /// circuit — probing is forbidden at the code level, not just in the UI.
+    /// </summary>
+    public override Task ProbeActuatorAsync(byte channel, TimeSpan duration, CancellationToken ct = default)
+        => throw new NotSupportedException(
+            "Actuator probing on the airbag ECU is forbidden — an unknown channel could command a squib circuit.");
+
     public async Task<AirbagData> ReadAirbagDataAsync(CancellationToken ct = default)
     {
         var d = await ReadRamAsync(4, RamAirbagData, ct);
