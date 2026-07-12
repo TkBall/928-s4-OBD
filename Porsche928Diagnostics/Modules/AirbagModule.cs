@@ -12,7 +12,10 @@ public sealed class AirbagModule : BaseEcuModule
     public override byte EcuAddress => 0x40;
     public override string EcuName => "Airbag (TRW)";
 
-    // Assumed RAM layout: downtime(3, big-endian seconds) crashFlags(1)
+    // Assumed RAM layout: downtime(3, big-endian seconds) crashFlags(1).
+    // Crash flag bits (assumed): 0 driver bag fired, 1 passenger bag fired,
+    // 2 seatbelt pretensioner fired, 3 crash event recorded without
+    // deployment (the ECU logs hard decelerations below the firing threshold).
     private const ushort RamAirbagData = 0x0040;
 
     public AirbagModule(IDiagnosticSession session) : base(session) { }
@@ -29,11 +32,12 @@ public sealed class AirbagModule : BaseEcuModule
         bool driverFired    = (crashByte & 0x01) != 0;
         bool passengerFired = (crashByte & 0x02) != 0;
         bool seatbeltFired  = (crashByte & 0x04) != 0;
-        bool anyCrash = driverFired || passengerFired || seatbeltFired;
+        bool crashRecorded  = (crashByte & 0x08) != 0
+                              || driverFired || passengerFired || seatbeltFired;
 
         return new AirbagData(
             TimeSpan.FromSeconds(downtimeSeconds),
-            anyCrash, driverFired, passengerFired, seatbeltFired,
+            crashRecorded, driverFired, passengerFired, seatbeltFired,
             crashByte
         );
     }

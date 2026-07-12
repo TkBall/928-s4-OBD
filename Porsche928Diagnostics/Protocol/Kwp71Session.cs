@@ -54,7 +54,9 @@ public sealed class Kwp71Session : IDiagnosticSession
     public byte KeyWord2 { get; private set; }
     public IReadOnlyList<string> EcuIdentification => _identification;
 
-    public event EventHandler? SessionLost;
+    public event EventHandler? SessionStateChanged;
+
+    private void RaiseStateChanged() => SessionStateChanged?.Invoke(this, EventArgs.Empty);
 
     public Kwp71Session(IKLineInterface kLine)
     {
@@ -64,6 +66,7 @@ public sealed class Kwp71Session : IDiagnosticSession
     public async Task InitializeAsync(byte ecuAddress, CancellationToken ct = default)
     {
         StopKeepAlive();
+        bool endPrevious = IsConnected;
         IsConnected = false;
 
         await _busLock.WaitAsync(ct);
@@ -71,6 +74,15 @@ public sealed class Kwp71Session : IDiagnosticSession
         {
             await Task.Run(() =>
             {
+                if (endPrevious)
+                {
+                    // Politely end the previous ECU's session before the
+                    // 5-baud init garbles its bus. Best effort — the ECU
+                    // also drops the session when the keepalive stops.
+                    try { SendBlock(Kwp71Title.EndCommunication, []); }
+                    catch { /* proceed with the new init regardless */ }
+                }
+
                 EcuAddress = ecuAddress;
                 _identification.Clear();
                 _lastBlockCounter = 0;
@@ -114,6 +126,7 @@ public sealed class Kwp71Session : IDiagnosticSession
         catch
         {
             IsConnected = false;
+            RaiseStateChanged();
             throw;
         }
         finally
@@ -122,6 +135,7 @@ public sealed class Kwp71Session : IDiagnosticSession
         }
 
         StartKeepAlive();
+        RaiseStateChanged();
     }
 
     public async Task<IReadOnlyList<Kwp71Block>> RequestAsync(byte title, byte[] data, CancellationToken ct = default)
@@ -184,6 +198,7 @@ public sealed class Kwp71Session : IDiagnosticSession
         {
             IsConnected = false;
             _busLock.Release();
+            RaiseStateChanged();
         }
     }
 
@@ -191,6 +206,7 @@ public sealed class Kwp71Session : IDiagnosticSession
     {
         StopKeepAlive();
         IsConnected = false;
+        RaiseStateChanged();
     }
 
     // ---- Block transport -------------------------------------------------
@@ -258,11 +274,11 @@ public sealed class Kwp71Session : IDiagnosticSession
     /// </summary>
     private byte ReadSyncByte()
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(SyncTimeoutMs);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
         byte b = _interface.ReadByte(SyncTimeoutMs);
-        while (b != 0x55 && DateTime.UtcNow < deadline)
+        while (b != 0x55 && waited.ElapsedMilliseconds < SyncTimeoutMs)
         {
-            int remaining = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
+            int remaining = (int)(SyncTimeoutMs - waited.ElapsedMilliseconds);
             b = _interface.ReadByte(Math.Max(remaining, 1));
         }
         return b;
@@ -287,8 +303,9 @@ public sealed class Kwp71Session : IDiagnosticSession
 
     private void StartKeepAlive()
     {
-        _keepAliveCts = new CancellationTokenSource();
-        var token = _keepAliveCts.Token;
+        var cts = new CancellationTokenSource();
+        _keepAliveCts = cts;
+        var token = cts.Token;
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && IsConnected)
@@ -329,7 +346,7 @@ public sealed class Kwp71Session : IDiagnosticSession
                 if (failed)
                 {
                     if (!token.IsCancellationRequested)
-                        DropSession();
+                        DropSessionFromKeepAlive(cts);
                     return;
                 }
             }
@@ -338,16 +355,36 @@ public sealed class Kwp71Session : IDiagnosticSession
 
     private void StopKeepAlive()
     {
-        _keepAliveCts?.Cancel();
-        _keepAliveCts?.Dispose();
-        _keepAliveCts = null;
+        var cts = Interlocked.Exchange(ref _keepAliveCts, null);
+        cts?.Cancel();
+        cts?.Dispose();
     }
 
+    /// <summary>Session teardown from the request path (transport failure).</summary>
     private void DropSession()
     {
         if (!IsConnected) return;
         IsConnected = false;
         StopKeepAlive();
-        SessionLost?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// Session teardown from a dying keepalive. Only proceeds if that
+    /// keepalive is still the current one — a concurrent re-initialisation
+    /// may already have replaced it, and cancelling the replacement's CTS
+    /// would kill the new session's keepalive.
+    /// </summary>
+    private void DropSessionFromKeepAlive(CancellationTokenSource owner)
+    {
+        var current = Interlocked.CompareExchange(ref _keepAliveCts, null, owner);
+        if (!ReferenceEquals(current, owner))
+            return;
+        owner.Cancel();
+        owner.Dispose();
+
+        if (!IsConnected) return;
+        IsConnected = false;
+        RaiseStateChanged();
     }
 }

@@ -96,13 +96,38 @@ public partial class MainViewModel : ViewModelBase
     private bool CanConnect() => !IsConnected && SelectedPort != null;
 
     [RelayCommand(CanExecute = nameof(IsConnected))]
-    private void Disconnect()
+    private async Task DisconnectAsync()
     {
+        await RunBusyAsync(async () =>
+        {
+            // Politely end the ECU session (best effort) before dropping the port.
+            await _session.EndSessionAsync();
+            _kLine.Close();
+            CloseTraceLog();
+            IsConnected = false;
+            SetStatus("Disconnected.");
+        }, "Disconnecting...");
+    }
+
+    /// <summary>
+    /// Best-effort cleanup on application exit: end the ECU session, close
+    /// the port and flush the trace log. Called from App.OnExit off the UI
+    /// context (EndSessionAsync must not be sync-waited on the UI thread).
+    /// </summary>
+    public void Shutdown()
+    {
+        try
+        {
+            if (_kLine.IsOpen)
+                Task.Run(() => _session.EndSessionAsync()).Wait(TimeSpan.FromSeconds(2));
+        }
+        catch
+        {
+            // Exit must not be blocked by a dead bus.
+        }
         _session.Disconnect();
         _kLine.Close();
         CloseTraceLog();
-        IsConnected = false;
-        SetStatus("Disconnected.");
     }
 
     // ---- K-Line trace log --------------------------------------------------

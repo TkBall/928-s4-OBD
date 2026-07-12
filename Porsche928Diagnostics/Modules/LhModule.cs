@@ -66,8 +66,10 @@ public sealed class LhModule : BaseEcuModule
         byte mafRaw = await ReadAdcAsync(AdcMafVoltage, ct);
         byte lambdaRaw = await ReadAdcAsync(AdcLambdaVoltage, ct);
 
+        // Both channels assume the same 8-bit ADC with 5 V full scale
+        // (LSB = 5/255 V); the lambda signal itself only reaches ~1 V.
         double mafVoltage = mafRaw * (5.0 / 255.0);
-        double lambdaMv = lambdaRaw * 5.0;
+        double lambdaMv = lambdaRaw * (5000.0 / 255.0);
 
         return new LhActualValues(0, 0, false, 0,
             mafVoltage, lambdaMv, VehicleSpeedKph: 0,
@@ -84,12 +86,12 @@ public sealed class LhModule : BaseEcuModule
     }
 
     /// <summary>
-    /// Stops a running drive link test. Channel 0x00 is assumed to be the
-    /// "cancel actuator test" channel.
+    /// Stops the running drive link test. The cancel channel (0x00, assumed)
+    /// ends whichever actuator test is active — there is no per-channel stop.
     /// </summary>
-    public async Task StopDriveLinkAsync(LhDriveLink link, CancellationToken ct = default)
+    public async Task StopDriveLinksAsync(CancellationToken ct = default)
     {
-        await ActuateAsync(0x00, ct);
+        await ActuateAsync(ActuatorCancelChannel, ct);
     }
 
     // Assumed actuator channel that starts the adaptation program.
@@ -151,23 +153,38 @@ public sealed class LhModule : BaseEcuModule
     }
 
     /// <summary>
-    /// NTC thermistor lookup table for LH engine temperature sensor.
-    /// Maps raw ADC byte (0–255 representing ~0–5V) to degrees Celsius.
-    /// Values derived from Bosch NTC M12 sensor characteristic curve.
+    /// NTC thermistor curve for the LH engine temperature sensor: raw ADC
+    /// byte (high = cold) to °C, linearly interpolated between breakpoints.
+    /// UNVERIFIED: placeholder curve shaped like a Bosch NTC M12 — validate
+    /// against the car at known coolant temperatures.
     /// </summary>
+    private static readonly (byte Raw, double DegC)[] NtcCurve =
+    [
+        (0x00, 140.0),
+        (0x3A, 120.0),
+        (0x50, 100.0),
+        (0x6A, 80.0),
+        (0x80, 20.0),
+        (0xA0, 0.0),
+        (0xC0, -20.0),
+        (0xE0, -40.0),
+    ];
+
     private static double NtcLookup(byte rawByte)
     {
-        return rawByte switch
+        if (rawByte >= NtcCurve[^1].Raw)
+            return NtcCurve[^1].DegC;
+
+        for (int i = 1; i < NtcCurve.Length; i++)
         {
-            >= 0xE0 => -40.0,
-            >= 0xC0 => -20.0,
-            >= 0xA0 => 0.0,
-            >= 0x80 => 20.0,
-            >= 0x6A => 80.0,
-            >= 0x50 => 100.0,
-            >= 0x3A => 120.0,
-            _ => 140.0
-        };
+            if (rawByte > NtcCurve[i].Raw)
+                continue;
+            var (r0, t0) = NtcCurve[i - 1];
+            var (r1, t1) = NtcCurve[i];
+            double fraction = (rawByte - r0) / (double)(r1 - r0);
+            return t0 + fraction * (t1 - t0);
+        }
+        return NtcCurve[^1].DegC; // unreachable: the clamp above covers >= 0xE0
     }
 }
 

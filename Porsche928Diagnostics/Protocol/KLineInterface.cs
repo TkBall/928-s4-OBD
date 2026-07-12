@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Ports;
 
 namespace Porsche928Diagnostics.Protocol;
@@ -95,10 +96,10 @@ public sealed class KLineInterface : IKLineInterface
     private byte ReadByteInternal(int timeoutMs, bool traceAsEcho)
     {
         EnsureOpen();
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        var waited = Stopwatch.StartNew();
         while (_port!.BytesToRead == 0)
         {
-            if (DateTime.UtcNow > deadline)
+            if (waited.ElapsedMilliseconds > timeoutMs)
                 throw new TimeoutException($"K-Line timeout: no byte received within {timeoutMs} ms");
             Thread.Sleep(1);
         }

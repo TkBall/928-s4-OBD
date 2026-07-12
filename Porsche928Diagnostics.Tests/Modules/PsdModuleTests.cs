@@ -67,7 +67,7 @@ public class PsdModuleTests : ModuleTestBase
     {
         StopCommandFails();
         var messages = new List<string>();
-        var progress = new ImmediateProgress<string>(messages.Add);
+        var progress = new ImmediateProgress<PsdModule.BleedProgress>(p => messages.Add(p.Message));
 
         await _psd.Invoking(p => p.StartBleedProcedureAsync(durationSeconds: 1, progress))
             .Should().ThrowAsync<InvalidOperationException>()
@@ -81,7 +81,7 @@ public class PsdModuleTests : ModuleTestBase
     {
         StopCommandFails();
         var messages = new List<string>();
-        var progress = new ImmediateProgress<string>(messages.Add);
+        var progress = new ImmediateProgress<PsdModule.BleedProgress>(p => messages.Add(p.Message));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
         // The stop failure must not replace the cancellation the caller expects...
@@ -90,6 +90,20 @@ public class PsdModuleTests : ModuleTestBase
 
         // ...but the operator must still be warned about the pump.
         messages.Should().Contain(m => m.Contains("pump may still be running"));
+    }
+
+    [Fact]
+    public async Task StartBleedProcedureAsync_ReportsTypedCountdown()
+    {
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        var reports = new List<PsdModule.BleedProgress>();
+        var progress = new ImmediateProgress<PsdModule.BleedProgress>(reports.Add);
+
+        await _psd.StartBleedProcedureAsync(durationSeconds: 2, progress);
+
+        reports.Where(r => r.SecondsRemaining is not null)
+            .Select(r => r.SecondsRemaining!.Value)
+            .Should().ContainInOrder(1, 0);
     }
 
     [Fact]

@@ -30,6 +30,9 @@ public sealed class FakeKwp71Ecu : IKLineInterface
     public byte KeyWord1 { get; set; } = 0x6B;
     public byte KeyWord2 { get; set; } = 0x8F;
     public byte? InitAddressReceived { get; private set; }
+
+    /// <summary>Simulates the bus going dead: all reads and writes time out.</summary>
+    public bool FailAllIo { get; set; }
     public bool ConfirmAddressIso9141Style { get; set; } // also send ~address before first block
     public List<byte[]> IdentificationBlocks { get; } = [[Kwp71Title.AsciiData, .. "928.617.123.00"u8]];
 
@@ -73,6 +76,8 @@ public sealed class FakeKwp71Ecu : IKLineInterface
     {
         lock (_rx)
         {
+            if (FailAllIo)
+                throw new TimeoutException("FakeKwp71Ecu: bus dead (FailAllIo)");
             if (_rx.Count == 0)
                 throw new TimeoutException("FakeKwp71Ecu: no byte queued");
             return _rx.Dequeue();
@@ -83,6 +88,8 @@ public sealed class FakeKwp71Ecu : IKLineInterface
     {
         lock (_rx)
         {
+            if (FailAllIo)
+                throw new TimeoutException("FakeKwp71Ecu: bus dead (FailAllIo)");
             switch (_state)
             {
                 case State.AwaitingKeywordAck:

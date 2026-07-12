@@ -119,4 +119,63 @@ public class Kwp71SessionTests : IDisposable
 
         _session.IsConnected.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task InitializeAsync_EndsPreviousSessionPolitely()
+    {
+        await _session.InitializeAsync(0x11);
+        _ecu.ClearReceivedRequests();
+
+        await _session.InitializeAsync(0x12);
+
+        _ecu.ReceivedRequests.Should().Contain(r => r.Title == Kwp71Title.EndCommunication,
+            "the previous ECU deserves an end-communication block, not keepalive starvation");
+        _session.IsConnected.Should().BeTrue();
+        _session.EcuAddress.Should().Be(0x12);
+    }
+
+    [Fact]
+    public async Task EndSessionAsync_SendsEndCommunicationAndDisconnects()
+    {
+        await _session.InitializeAsync(0x11);
+        _ecu.ClearReceivedRequests();
+
+        await _session.EndSessionAsync();
+
+        _ecu.ReceivedRequests.Should().Contain(r => r.Title == Kwp71Title.EndCommunication);
+        _session.IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SessionStateChanged_RaisedOnInitializeAndDisconnect()
+    {
+        int raised = 0;
+        _session.SessionStateChanged += (_, _) => Interlocked.Increment(ref raised);
+
+        await _session.InitializeAsync(0x11);
+        raised.Should().BeGreaterThan(0, "a successful init changes the session state");
+
+        int afterInit = raised;
+        _session.Disconnect();
+        raised.Should().BeGreaterThan(afterInit, "disconnecting changes the session state");
+    }
+
+    [Fact]
+    public async Task SessionStateChanged_RaisedWhenKeepaliveDies()
+    {
+        await _session.InitializeAsync(0x11);
+
+        var dropped = new TaskCompletionSource();
+        _session.SessionStateChanged += (_, _) =>
+        {
+            if (!_session.IsConnected) dropped.TrySetResult();
+        };
+
+        _ecu.FailAllIo = true; // bus goes silent mid-session
+
+        var winner = await Task.WhenAny(dropped.Task, Task.Delay(5000));
+        winner.Should().Be(dropped.Task,
+            "a keepalive failure must drop the session and notify subscribers");
+        _session.IsConnected.Should().BeFalse();
+    }
 }

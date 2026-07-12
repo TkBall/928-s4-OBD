@@ -44,6 +44,16 @@ public static class ThemeService
 
     private static void Apply(AppTheme theme)
     {
+        // UserPreferenceChanged can arrive on a broadcast thread; swapping
+        // Application.Resources is only legal on the UI thread.
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null) return;
+        if (!dispatcher.CheckAccess())
+        {
+            dispatcher.Invoke(() => Apply(theme));
+            return;
+        }
+
         bool dark = theme == AppTheme.Dark || (theme == AppTheme.Auto && IsSystemDarkMode());
         var dictUri = new Uri(dark ? "Theme/Dark.xaml" : "Theme/Light.xaml", UriKind.Relative);
         var newDict = new ResourceDictionary { Source = dictUri };

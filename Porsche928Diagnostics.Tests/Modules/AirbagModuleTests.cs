@@ -48,4 +48,21 @@ public class AirbagModuleTests : ModuleTestBase
         data.DowntimeClock.Should().Be(TimeSpan.FromSeconds(60));
         data.CrashEventRecorded.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ReadAirbagDataAsync_CrashRecordedWithoutDeployment()
+    {
+        // The ECU records hard decelerations even when the firing threshold
+        // was not met — crash-recorded must be representable with nothing
+        // fired (assumed bit 3 of the crash byte).
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent,
+            [0x00, 0x00, 0x3C, 0x08]);
+
+        var data = await _airbag.ReadAirbagDataAsync();
+
+        data.CrashEventRecorded.Should().BeTrue();
+        data.DriverBagFired.Should().BeFalse();
+        data.PassengerBagFired.Should().BeFalse();
+        data.SeatbeltPretensionerFired.Should().BeFalse();
+    }
 }

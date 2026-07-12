@@ -17,8 +17,6 @@ public sealed class AlarmModule : BaseEcuModule
     private const ushort RamAlarmData = 0x0040;
     private const ushort RamCountryCode = 0x0041;
 
-    private const byte ActuatorCancel = 0x00;
-
     public AlarmModule(IDiagnosticSession session) : base(session) { }
 
     public async Task<AlarmData> ReadAlarmDataAsync(CancellationToken ct = default)
@@ -53,9 +51,13 @@ public sealed class AlarmModule : BaseEcuModule
         await ActuateAsync((byte)link, ct);
     }
 
-    public async Task StopDriveLinkAsync(AlarmDriveLink link, CancellationToken ct = default)
+    /// <summary>
+    /// Stops the running drive link test. The cancel channel (0x00, assumed)
+    /// ends whichever actuator test is active — there is no per-channel stop.
+    /// </summary>
+    public async Task StopDriveLinksAsync(CancellationToken ct = default)
     {
-        await ActuateAsync(ActuatorCancel, ct);
+        await ActuateAsync(ActuatorCancelChannel, ct);
     }
 
     /// <summary>Sounds the horn briefly (2 s default), stop guaranteed.</summary>

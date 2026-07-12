@@ -48,15 +48,34 @@ public class LhModuleTests : ModuleTestBase
         values.EzkOnSignal.Should().BeTrue();
     }
 
+    // The NTC curve must interpolate between breakpoints — the engine's
+    // 20–80 °C warm-up range was previously a single 60 °C jump.
+    [Theory]
+    [InlineData(0x6A, 80.0)]   // exact breakpoint
+    [InlineData(0x5D, 90.0)]   // halfway between 80 °C and 100 °C — normal operating range
+    [InlineData(0x75, 50.0)]   // halfway between 20 °C and 80 °C — warm-up
+    [InlineData(0xF0, -40.0)]  // clamped at the cold end
+    public async Task ReadActualValuesAsync_InterpolatesNtcCurve(byte raw, double expected)
+    {
+        OnRequest(Kwp71Title.ReadAdcChannel, Kwp71Title.AdcValue, [raw]);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x00]);
+
+        var values = await _lh.ReadActualValuesAsync();
+
+        values.EngineTemperatureDegC.Should().BeApproximately(expected, 0.5);
+    }
+
     [Fact]
     public async Task ReadActiveValuesAsync_ScalesMafAndLambda()
     {
-        OnRequest(Kwp71Title.ReadAdcChannel, Kwp71Title.AdcValue, [0x80]); // 128 → 2.51 V / 640 mV
+        // Both channels share the assumed 8-bit / 5 V ADC, so both must use
+        // the same 5/255 LSB: MAF in volts, lambda in millivolts.
+        OnRequest(Kwp71Title.ReadAdcChannel, Kwp71Title.AdcValue, [0x80]);
 
         var values = await _lh.ReadActiveValuesAsync();
 
         values.MafVoltage.Should().BeApproximately(128 * 5.0 / 255.0, 0.01);
-        values.LambdaVoltage.Should().BeApproximately(128 * 5.0, 0.01);
+        values.LambdaVoltage.Should().BeApproximately(128 * 5000.0 / 255.0, 0.1);
         values.IsActiveReading.Should().BeTrue();
     }
 

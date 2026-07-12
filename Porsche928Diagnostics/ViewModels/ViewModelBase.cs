@@ -44,6 +44,20 @@ public abstract partial class ViewModelBase : ObservableObject
         HasError = isError;
     }
 
+    /// <summary>
+    /// Runs an update on the UI thread when one exists (session-state events
+    /// arrive from serial worker threads). Falls back to a direct call when
+    /// there is no WPF Application, e.g. in unit tests.
+    /// </summary>
+    protected static void OnUi(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+            dispatcher.Invoke(action);
+        else
+            action();
+    }
+
     protected async Task RunBusyAsync(Func<Task> action, string busyMessage = "Working...")
     {
         IsBusy = true;

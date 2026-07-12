@@ -21,6 +21,12 @@ public sealed class PsdModule : BaseEcuModule
     public PsdModule(IDiagnosticSession session) : base(session) { }
 
     /// <summary>
+    /// One bleed progress report. SecondsRemaining is set on countdown ticks
+    /// and null for informational messages.
+    /// </summary>
+    public sealed record BleedProgress(int? SecondsRemaining, string Message);
+
+    /// <summary>
     /// Hydraulic bleed: activates the PSD pump and solenoid valve for the
     /// given duration. The activation sits inside the try so the stop command
     /// is attempted on every exit path — including a partially-delivered
@@ -31,7 +37,7 @@ public sealed class PsdModule : BaseEcuModule
     /// </summary>
     public async Task StartBleedProcedureAsync(
         int durationSeconds = DefaultBleedDurationSeconds,
-        IProgress<string>? progress = null,
+        IProgress<BleedProgress>? progress = null,
         CancellationToken ct = default)
     {
         if (durationSeconds < 0) durationSeconds = DefaultBleedDurationSeconds;
@@ -40,25 +46,30 @@ public sealed class PsdModule : BaseEcuModule
             "WARNING: the stop command failed — the pump may still be running. " +
             "It stops when the ECU session ends; switch the ignition off if in doubt.";
 
+        void Report(string message, int? secondsRemaining = null)
+            => progress?.Report(new BleedProgress(secondsRemaining, message));
+
         Exception? stopFailure;
         try
         {
-            progress?.Report("Activating PSD hydraulic pump and solenoid valve...");
+            Report("Activating PSD hydraulic pump and solenoid valve...");
             await ActuateAsync(ActuatorBleedPumpAndValve, ct);
 
-            progress?.Report($"Bleed sequence active. Crack bleeder screw. Running for {durationSeconds}s.");
+            Report($"Bleed sequence active. Crack bleeder screw. Running for {durationSeconds}s.",
+                durationSeconds);
             for (int elapsed = 0; elapsed < durationSeconds; elapsed++)
             {
                 await Task.Delay(1000, ct);
                 int remaining = durationSeconds - elapsed - 1;
-                progress?.Report($"Bleed active — {remaining}s remaining. Keep bleeder cracked until fluid flows clear.");
+                Report($"Bleed active — {remaining}s remaining. Keep bleeder cracked until fluid flows clear.",
+                    remaining);
             }
         }
         finally
         {
-            progress?.Report("Stopping bleed actuator — tighten bleeder screw now.");
+            Report("Stopping bleed actuator — tighten bleeder screw now.");
             stopFailure = await TrySendActuatorCancelAsync();
-            progress?.Report(stopFailure is null ? "PSD bleed procedure complete." : pumpWarning);
+            Report(stopFailure is null ? "PSD bleed procedure complete." : pumpWarning);
         }
 
         // Only reached when the bleed itself succeeded: escalate a failed stop.

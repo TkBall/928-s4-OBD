@@ -20,8 +20,13 @@ public interface IDiagnosticSession
     /// </summary>
     IReadOnlyList<string> EcuIdentification { get; }
 
-    /// <summary>Raised when the session drops (keepalive failure).</summary>
-    event EventHandler? SessionLost;
+    /// <summary>
+    /// Raised whenever the session state changes: successful initialization,
+    /// keepalive failure, disconnect, or end of session. May be raised from a
+    /// background thread — subscribers touching UI state must marshal.
+    /// Recompute from IsConnected/EcuAddress; the event carries no payload.
+    /// </summary>
+    event EventHandler? SessionStateChanged;
 
     /// <summary>
     /// Performs the 5-baud slow init and KWP-71 handshake with the ECU at

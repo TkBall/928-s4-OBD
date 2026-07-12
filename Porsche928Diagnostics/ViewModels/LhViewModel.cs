@@ -31,6 +31,8 @@ public partial class LhViewModel : ViewModelBase
     {
         _module = module;
         _session = session;
+        _session.SessionStateChanged += (_, _) => OnUi(() =>
+            IsSessionActive = _session.IsConnected && _session.EcuAddress == _module.EcuAddress);
     }
 
     [RelayCommand]
@@ -111,7 +113,7 @@ public partial class LhViewModel : ViewModelBase
     [RelayCommand]
     private async Task StopTankVentAsync() => await RunBusyAsync(async () =>
     {
-        await _module.StopDriveLinkAsync(LhDriveLink.TankVentValve);
+        await _module.StopDriveLinksAsync();
         SetStatus("Tank vent valve stopped.");
     }, _session);
 
@@ -125,7 +127,7 @@ public partial class LhViewModel : ViewModelBase
     [RelayCommand]
     private async Task StopResonanceFlapAsync() => await RunBusyAsync(async () =>
     {
-        await _module.StopDriveLinkAsync(LhDriveLink.ResonanceFlap);
+        await _module.StopDriveLinksAsync();
         SetStatus("Resonance flap stopped.");
     }, _session);
 
@@ -139,7 +141,7 @@ public partial class LhViewModel : ViewModelBase
     [RelayCommand]
     private async Task StopInjectorsAsync() => await RunBusyAsync(async () =>
     {
-        await _module.StopDriveLinkAsync(LhDriveLink.FuelInjectors);
+        await _module.StopDriveLinksAsync();
         SetStatus("Injectors stopped.");
     }, _session);
 
@@ -153,7 +155,7 @@ public partial class LhViewModel : ViewModelBase
     [RelayCommand]
     private async Task StopIsvAsync() => await RunBusyAsync(async () =>
     {
-        await _module.StopDriveLinkAsync(LhDriveLink.IdleStabilizerValve);
+        await _module.StopDriveLinksAsync();
         SetStatus("ISV stopped.");
     }, _session);
 

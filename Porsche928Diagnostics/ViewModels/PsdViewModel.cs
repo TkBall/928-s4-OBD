@@ -26,6 +26,8 @@ public partial class PsdViewModel : ViewModelBase
     {
         _module = module;
         _session = session;
+        _session.SessionStateChanged += (_, _) => OnUi(() =>
+            IsSessionActive = _session.IsConnected && _session.EcuAddress == _module.EcuAddress);
     }
 
     [RelayCommand]
@@ -77,19 +79,19 @@ public partial class PsdViewModel : ViewModelBase
         BleedActive = true;
         BleedSecondsRemaining = 60;
         BleedProgressPercent = 0;
+        const int durationSeconds = 60;
         await RunBusyAsync(async () =>
         {
-            var progress = new Progress<string>(msg =>
+            var progress = new Progress<PsdModule.BleedProgress>(p =>
             {
-                SetStatus(msg);
-                var match = System.Text.RegularExpressions.Regex.Match(msg, @"(\d+)s remaining");
-                if (match.Success && int.TryParse(match.Groups[1].Value, out var remaining))
+                SetStatus(p.Message);
+                if (p.SecondsRemaining is int remaining)
                 {
                     BleedSecondsRemaining = remaining;
-                    BleedProgressPercent = (60.0 - remaining) / 60.0;
+                    BleedProgressPercent = (double)(durationSeconds - remaining) / durationSeconds;
                 }
             });
-            await _module.StartBleedProcedureAsync(durationSeconds: 60, progress, _bleedCts.Token);
+            await _module.StartBleedProcedureAsync(durationSeconds, progress, _bleedCts.Token);
         }, "Starting PSD bleed procedure...");
         BleedActive = false;
         BleedProgressPercent = 0;

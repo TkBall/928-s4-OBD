@@ -29,6 +29,8 @@ public partial class AlarmViewModel : ViewModelBase
     {
         _module = module;
         _session = session;
+        _session.SessionStateChanged += (_, _) => OnUi(() =>
+            IsSessionActive = _session.IsConnected && _session.EcuAddress == _module.EcuAddress);
     }
 
     [RelayCommand]
