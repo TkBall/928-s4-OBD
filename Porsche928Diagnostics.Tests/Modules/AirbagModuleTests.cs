@@ -1,4 +1,5 @@
 using FluentAssertions;
+using NSubstitute;
 using Porsche928Diagnostics.Modules;
 using Porsche928Diagnostics.Protocol;
 
@@ -11,6 +12,7 @@ public class AirbagModuleTests : ModuleTestBase
     public AirbagModuleTests()
     {
         _airbag = new AirbagModule(Session);
+        Session.EcuAddress.Returns(_airbag.EcuAddress);
     }
 
     [Fact]

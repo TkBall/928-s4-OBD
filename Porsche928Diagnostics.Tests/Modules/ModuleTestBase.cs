@@ -29,4 +29,14 @@ public abstract class ModuleTestBase
         Session.RequestAsync(requestTitle, Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Kwp71Block>>([]));
     }
+
+    /// <summary>
+    /// An IProgress that invokes synchronously on the calling thread —
+    /// Progress&lt;T&gt; posts to the thread pool in tests, which races with
+    /// assertions.
+    /// </summary>
+    protected sealed class ImmediateProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
+    }
 }

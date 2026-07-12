@@ -12,6 +12,7 @@ public class LhModuleTests : ModuleTestBase
     public LhModuleTests()
     {
         _lh = new LhModule(Session);
+        Session.EcuAddress.Returns(_lh.EcuAddress);
     }
 
     [Fact]
@@ -116,5 +117,55 @@ public class LhModuleTests : ModuleTestBase
 
         await _lh.Invoking(m => m.ReadEcuIdentificationAsync())
             .Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task RunSystemAdaptationAsync_Cancelled_CommandsEcuStop()
+    {
+        // "Stop" must abort the adaptation inside the ECU, not just the polling.
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x01]); // still running
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await _lh.Invoking(m => m.RunSystemAdaptationAsync(
+                timeout: TimeSpan.FromSeconds(30),
+                pollInterval: TimeSpan.FromMilliseconds(10),
+                ct: cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunSystemAdaptationAsync_TimedOut_CommandsEcuStop()
+    {
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x01]); // never completes
+
+        await _lh.RunSystemAdaptationAsync(
+            timeout: TimeSpan.FromMilliseconds(50),
+            pollInterval: TimeSpan.FromMilliseconds(10));
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunSystemAdaptationAsync_Completed_DoesNotSendStop()
+    {
+        // A completed adaptation has written NVRAM; do not disturb it.
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        OnRequest(Kwp71Title.ReadRam, Kwp71Title.RamContent, [0x02]); // complete
+
+        await _lh.RunSystemAdaptationAsync(
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromMilliseconds(10));
+
+        await Session.DidNotReceive().RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
     }
 }

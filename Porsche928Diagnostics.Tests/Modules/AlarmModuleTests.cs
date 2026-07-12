@@ -12,6 +12,7 @@ public class AlarmModuleTests : ModuleTestBase
     public AlarmModuleTests()
     {
         _alarm = new AlarmModule(Session);
+        Session.EcuAddress.Returns(_alarm.EcuAddress);
     }
 
     [Fact]
@@ -67,5 +68,52 @@ public class AlarmModuleTests : ModuleTestBase
             Kwp71Title.ActuatorTest,
             Arg.Is<byte[]>(d => d[0] == (byte)AlarmDriveLink.Horn),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TestHornAsync_ActivatesThenAlwaysStops()
+    {
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+
+        await _alarm.TestHornAsync(TimeSpan.FromMilliseconds(50));
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == (byte)AlarmDriveLink.Horn),
+            Arg.Any<CancellationToken>());
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TestHornAsync_StopFails_ThrowsLoudly()
+    {
+        // If the horn cannot be commanded off, silence is the wrong response —
+        // the keepalive holds the session (and the horn) on indefinitely.
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        Session.RequestAsync(
+                Kwp71Title.ActuatorTest,
+                Arg.Is<byte[]>(d => d[0] == 0x00),
+                Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<Kwp71Block>>(_ => throw new TimeoutException("no ack"));
+
+        await _alarm.Invoking(a => a.TestHornAsync(TimeSpan.FromMilliseconds(50)))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*may still be active*");
+    }
+
+    [Fact]
+    public async Task FlashIndicatorsAsync_Cancelled_StillCommandsStop()
+    {
+        OnRequestAckOnly(Kwp71Title.ActuatorTest);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await _alarm.Invoking(a => a.FlashIndicatorsAsync(TimeSpan.FromSeconds(30), cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        await Session.Received(1).RequestAsync(
+            Kwp71Title.ActuatorTest,
+            Arg.Is<byte[]>(d => d[0] == 0x00), Arg.Any<CancellationToken>());
     }
 }

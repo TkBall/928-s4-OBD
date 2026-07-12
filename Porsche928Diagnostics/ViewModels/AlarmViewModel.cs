@@ -98,18 +98,14 @@ public partial class AlarmViewModel : ViewModelBase
     [RelayCommand]
     private async Task ActivateHornAsync() => await RunBusyAsync(async () =>
     {
-        await _module.ActivateDriveLinkAsync(AlarmDriveLink.Horn);
-        await Task.Delay(2000);
-        await _module.StopDriveLinkAsync(AlarmDriveLink.Horn);
+        await _module.TestHornAsync();
         SetStatus("Horn test complete.");
     }, _session, "Testing horn...");
 
     [RelayCommand]
     private async Task FlashIndicatorsAsync() => await RunBusyAsync(async () =>
     {
-        await _module.ActivateDriveLinkAsync(AlarmDriveLink.Indicators);
-        await Task.Delay(3000);
-        await _module.StopDriveLinkAsync(AlarmDriveLink.Indicators);
+        await _module.FlashIndicatorsAsync();
         SetStatus("Indicator test complete.");
     }, _session, "Flashing indicators...");
 }

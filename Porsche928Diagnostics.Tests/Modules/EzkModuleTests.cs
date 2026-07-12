@@ -1,4 +1,5 @@
 using FluentAssertions;
+using NSubstitute;
 using Porsche928Diagnostics.Modules;
 using Porsche928Diagnostics.Protocol;
 
@@ -11,6 +12,7 @@ public class EzkModuleTests : ModuleTestBase
     public EzkModuleTests()
     {
         _ezk = new EzkModule(Session);
+        Session.EcuAddress.Returns(_ezk.EcuAddress);
     }
 
     [Fact]

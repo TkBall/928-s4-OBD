@@ -92,37 +92,62 @@ public sealed class LhModule : BaseEcuModule
         await ActuateAsync(0x00, ct);
     }
 
+    // Assumed actuator channel that starts the adaptation program.
+    private const byte ActuatorSystemAdaptation = 0x0A;
+
     /// <summary>
     /// Runs the idle / System Adaptation Program. Engine must be at operating
     /// temperature and idling. Started as an actuator-test channel; progress
     /// is polled from an assumed status byte in RAM (0x02 = complete).
+    /// Unless the ECU reported completion, the adaptation is commanded to
+    /// stop on the way out — cancelling only the polling would leave the
+    /// program running inside the ECU.
     /// </summary>
     public async Task RunSystemAdaptationAsync(
         IProgress<string>? progress = null,
+        TimeSpan? timeout = null,
+        TimeSpan? pollInterval = null,
         CancellationToken ct = default)
     {
-        progress?.Report("Starting adaptation. Engine must be at operating temperature, idling.");
+        var limit = timeout ?? TimeSpan.FromSeconds(90);
+        var poll = pollInterval ?? TimeSpan.FromSeconds(5);
 
-        await ActuateAsync(0x0A, ct); // assumed adaptation channel
-
-        progress?.Report("Adaptation running — monitoring lambda closed-loop. Do not blip throttle.");
-
-        var deadline = DateTime.UtcNow.AddSeconds(90);
-        while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
+        bool completed = false;
+        try
         {
-            await Task.Delay(5000, ct);
+            progress?.Report("Starting adaptation. Engine must be at operating temperature, idling.");
+            await ActuateAsync(ActuatorSystemAdaptation, ct);
 
-            var statusData = await ReadRamAsync(1, RamSapStatus, ct);
-            byte status = statusData[^1];
-            if (status == 0x02)
+            progress?.Report("Adaptation running — monitoring lambda closed-loop. Do not blip throttle.");
+
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (elapsed.Elapsed < limit)
             {
-                progress?.Report("Adaptation complete. Values written to ECU non-volatile RAM.");
-                return;
-            }
-            progress?.Report($"Adaptation in progress (status=0x{status:X2})...");
-        }
+                await Task.Delay(poll, ct);
 
-        progress?.Report("Adaptation timed out. Check idle quality and retry.");
+                var statusData = await ReadRamAsync(1, RamSapStatus, ct);
+                byte status = statusData[^1];
+                if (status == 0x02)
+                {
+                    completed = true;
+                    progress?.Report("Adaptation complete. Values written to ECU non-volatile RAM.");
+                    return;
+                }
+                progress?.Report($"Adaptation in progress (status=0x{status:X2})...");
+            }
+
+            progress?.Report("Adaptation timed out. Check idle quality and retry.");
+        }
+        finally
+        {
+            if (!completed)
+            {
+                var stopFailure = await TrySendActuatorCancelAsync();
+                progress?.Report(stopFailure is null
+                    ? "Adaptation stopped — ECU commanded to abort."
+                    : "WARNING: could not command the adaptation to stop; it ends when the ECU session ends.");
+            }
+        }
     }
 
     /// <summary>

@@ -17,16 +17,17 @@ public sealed class PsdModule : BaseEcuModule
     // Assumed actuator channels.
     private const byte ActuatorBleedPumpAndValve = 0x01;
     private const byte ActuatorTransverseLock = 0x02;
-    private const byte ActuatorCancel = 0x00;
 
     public PsdModule(IDiagnosticSession session) : base(session) { }
 
     /// <summary>
     /// Hydraulic bleed: activates the PSD pump and solenoid valve for the
-    /// given duration. The stop command is sent in a finally block so the
-    /// pump is commanded off even when the procedure is cancelled; if
-    /// communication is lost entirely, the ECU stops the actuator itself
-    /// when the session's block exchange dies.
+    /// given duration. The activation sits inside the try so the stop command
+    /// is attempted on every exit path — including a partially-delivered
+    /// activation (garbled ack) — and the stop itself never masks the
+    /// exception that ended the procedure. If the stop command fails, the
+    /// operator is warned via progress and, when nothing else went wrong, an
+    /// exception: the pump only stops once the ECU session dies.
     /// </summary>
     public async Task StartBleedProcedureAsync(
         int durationSeconds = DefaultBleedDurationSeconds,
@@ -35,14 +36,17 @@ public sealed class PsdModule : BaseEcuModule
     {
         if (durationSeconds < 0) durationSeconds = DefaultBleedDurationSeconds;
 
-        progress?.Report("Activating PSD hydraulic pump and solenoid valve...");
+        const string pumpWarning =
+            "WARNING: the stop command failed — the pump may still be running. " +
+            "It stops when the ECU session ends; switch the ignition off if in doubt.";
 
-        await ActuateAsync(ActuatorBleedPumpAndValve, ct);
-
-        progress?.Report($"Bleed sequence active. Crack bleeder screw. Running for {durationSeconds}s.");
-
+        Exception? stopFailure;
         try
         {
+            progress?.Report("Activating PSD hydraulic pump and solenoid valve...");
+            await ActuateAsync(ActuatorBleedPumpAndValve, ct);
+
+            progress?.Report($"Bleed sequence active. Crack bleeder screw. Running for {durationSeconds}s.");
             for (int elapsed = 0; elapsed < durationSeconds; elapsed++)
             {
                 await Task.Delay(1000, ct);
@@ -53,15 +57,16 @@ public sealed class PsdModule : BaseEcuModule
         finally
         {
             progress?.Report("Stopping bleed actuator — tighten bleeder screw now.");
-            await ActuateAsync(ActuatorCancel, CancellationToken.None);
-            progress?.Report("PSD bleed procedure complete.");
+            stopFailure = await TrySendActuatorCancelAsync();
+            progress?.Report(stopFailure is null ? "PSD bleed procedure complete." : pumpWarning);
         }
+
+        // Only reached when the bleed itself succeeded: escalate a failed stop.
+        if (stopFailure is not null)
+            throw new InvalidOperationException($"PSD bleed: {pumpWarning}", stopFailure);
     }
 
-    public async Task CheckTransverseLockAsync(CancellationToken ct = default)
-    {
-        await ActuateAsync(ActuatorTransverseLock, ct);
-        await Task.Delay(3000, ct);
-        await ActuateAsync(ActuatorCancel, ct);
-    }
+    /// <summary>Engages the transverse lock for 3 s, stop guaranteed.</summary>
+    public Task CheckTransverseLockAsync(CancellationToken ct = default)
+        => ActuateTimedAsync(ActuatorTransverseLock, TimeSpan.FromSeconds(3), ct);
 }

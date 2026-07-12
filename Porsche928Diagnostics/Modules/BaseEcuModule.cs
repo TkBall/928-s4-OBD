@@ -29,20 +29,43 @@ public abstract class BaseEcuModule : IEcuModule
     }
 
     /// <summary>
+    /// The K-Line carries exactly one ECU session, so every operation must
+    /// verify the active session belongs to this module's address before
+    /// touching the bus — the same RAM address or actuator channel number
+    /// means something different (and possibly dangerous) on another ECU.
+    /// </summary>
+    protected void EnsureOwnSession()
+    {
+        if (!Session.IsConnected)
+            throw new InvalidOperationException(
+                $"{EcuName}: no active ECU session — initialize this module first.");
+        if (Session.EcuAddress != EcuAddress)
+            throw new InvalidOperationException(
+                $"{EcuName}: the active session belongs to ECU 0x{Session.EcuAddress:X2}, " +
+                $"not this module (0x{EcuAddress:X2}) — initialize this module first.");
+    }
+
+    /// <summary>Sends one request block after verifying the session is ours.</summary>
+    protected Task<IReadOnlyList<Kwp71Block>> RequestAsync(byte title, byte[] data, CancellationToken ct)
+    {
+        EnsureOwnSession();
+        return Session.RequestAsync(title, data, ct);
+    }
+
+    /// <summary>
     /// Returns the identification the ECU pushed during session init
     /// (KWP-71 ECUs transmit their ID blocks unprompted after the keyword
     /// handshake — there is no separate request).
     /// </summary>
     public Task<EcuIdentification> ReadEcuIdentificationAsync(CancellationToken ct = default)
     {
-        if (!Session.IsConnected || Session.EcuAddress != EcuAddress)
-            throw new InvalidOperationException($"{EcuName}: no active session for this ECU.");
+        EnsureOwnSession();
         return Task.FromResult(new EcuIdentification(Session.EcuIdentification.ToArray()));
     }
 
     public async Task<IReadOnlyList<DiagnosticTroubleCode>> ReadDtcsAsync(CancellationToken ct = default)
     {
-        var blocks = await Session.RequestAsync(Kwp71Title.ReadFaultMemory, [], ct);
+        var blocks = await RequestAsync(Kwp71Title.ReadFaultMemory, [], ct);
 
         var dtcs = new List<DiagnosticTroubleCode>();
         foreach (var block in blocks)
@@ -77,7 +100,7 @@ public abstract class BaseEcuModule : IEcuModule
     {
         // The ECU answers with a plain ACK (no data) when the clear succeeds;
         // RequestAsync throws on NACK.
-        await Session.RequestAsync(Kwp71Title.ClearFaultMemory, [], ct);
+        await RequestAsync(Kwp71Title.ClearFaultMemory, [], ct);
     }
 
     // ---- Helpers for subclasses -------------------------------------------
@@ -85,7 +108,7 @@ public abstract class BaseEcuModule : IEcuModule
     /// <summary>Reads <paramref name="count"/> bytes of ECU RAM at the given address.</summary>
     protected async Task<byte[]> ReadRamAsync(byte count, ushort address, CancellationToken ct = default)
     {
-        var blocks = await Session.RequestAsync(
+        var blocks = await RequestAsync(
             Kwp71Title.ReadRam, [count, (byte)(address >> 8), (byte)(address & 0xFF)], ct);
         var data = FirstDataBlock(blocks)
             ?? throw new InvalidOperationException($"{EcuName}: ECU returned no data for RAM read 0x{address:X4}.");
@@ -95,17 +118,65 @@ public abstract class BaseEcuModule : IEcuModule
     /// <summary>Reads one ADC channel (battery voltage, temperatures, ...).</summary>
     protected async Task<byte> ReadAdcAsync(byte channel, CancellationToken ct = default)
     {
-        var blocks = await Session.RequestAsync(Kwp71Title.ReadAdcChannel, [channel], ct);
+        var blocks = await RequestAsync(Kwp71Title.ReadAdcChannel, [channel], ct);
         var data = FirstDataBlock(blocks);
         if (data is null || data.Length == 0)
             throw new InvalidOperationException($"{EcuName}: ECU returned no data for ADC channel 0x{channel:X2}.");
         return data[^1]; // ADC responses may repeat the channel number first
     }
 
+    /// <summary>Assumed "cancel the running actuator test" channel.</summary>
+    protected const byte ActuatorCancelChannel = 0x00;
+
     /// <summary>Starts an actuator (drive link) test on the given channel.</summary>
     protected async Task ActuateAsync(byte channel, CancellationToken ct = default)
     {
-        await Session.RequestAsync(Kwp71Title.ActuatorTest, [channel], ct);
+        await RequestAsync(Kwp71Title.ActuatorTest, [channel], ct);
+    }
+
+    /// <summary>
+    /// Commands the cancel-actuator channel and returns any failure instead of
+    /// throwing — for cleanup paths, where a throw would mask the exception
+    /// that got us there. Deliberately ignores cancellation: the stop command
+    /// must go out even (especially) when the operation was cancelled.
+    /// A null return means the ECU acknowledged the stop.
+    /// </summary>
+    protected async Task<Exception?> TrySendActuatorCancelAsync()
+    {
+        try
+        {
+            await ActuateAsync(ActuatorCancelChannel, CancellationToken.None);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
+    /// <summary>
+    /// Runs an actuator for a fixed duration with the stop guaranteed on every
+    /// exit path (cancellation, bus failure, partially-delivered activation).
+    /// The keepalive holds the session — and therefore the actuator — alive
+    /// indefinitely, so a failed stop is escalated rather than swallowed.
+    /// </summary>
+    protected async Task ActuateTimedAsync(byte channel, TimeSpan duration, CancellationToken ct = default)
+    {
+        Exception? stopFailure;
+        try
+        {
+            await ActuateAsync(channel, ct);
+            await Task.Delay(duration, ct);
+        }
+        finally
+        {
+            stopFailure = await TrySendActuatorCancelAsync();
+        }
+        if (stopFailure is not null)
+            throw new InvalidOperationException(
+                $"{EcuName}: the actuator stop command failed — the output may still be active. " +
+                "It stops when the ECU session ends; switch the ignition off if in doubt.",
+                stopFailure);
     }
 
     /// <summary>Writes bytes to ECU RAM at the given address.</summary>
@@ -116,7 +187,7 @@ public abstract class BaseEcuModule : IEcuModule
         payload[1] = (byte)(address >> 8);
         payload[2] = (byte)(address & 0xFF);
         bytes.CopyTo(payload, 3);
-        await Session.RequestAsync(Kwp71Title.WriteRam, payload, ct);
+        await RequestAsync(Kwp71Title.WriteRam, payload, ct);
     }
 
     private static byte[]? FirstDataBlock(IReadOnlyList<Kwp71Block> blocks)

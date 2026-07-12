@@ -57,6 +57,14 @@ public sealed class AlarmModule : BaseEcuModule
     {
         await ActuateAsync(ActuatorCancel, ct);
     }
+
+    /// <summary>Sounds the horn briefly (2 s default), stop guaranteed.</summary>
+    public Task TestHornAsync(TimeSpan? duration = null, CancellationToken ct = default)
+        => ActuateTimedAsync((byte)AlarmDriveLink.Horn, duration ?? TimeSpan.FromSeconds(2), ct);
+
+    /// <summary>Flashes the indicators briefly (3 s default), stop guaranteed.</summary>
+    public Task FlashIndicatorsAsync(TimeSpan? duration = null, CancellationToken ct = default)
+        => ActuateTimedAsync((byte)AlarmDriveLink.Indicators, duration ?? TimeSpan.FromSeconds(3), ct);
 }
 
 public enum AlarmDriveLink : byte

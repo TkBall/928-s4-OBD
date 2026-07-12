@@ -170,7 +170,7 @@ public partial class LhViewModel : ViewModelBase
         await RunBusyAsync(async () =>
         {
             var progress = new Progress<string>(msg => SetStatus(msg));
-            await _module.RunSystemAdaptationAsync(progress, _sapCts.Token);
+            await _module.RunSystemAdaptationAsync(progress, ct: _sapCts.Token);
         }, "Starting System Adaptation Program...");
         SapRunning = false;
     }

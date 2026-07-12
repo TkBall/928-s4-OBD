@@ -1,4 +1,5 @@
 using FluentAssertions;
+using NSubstitute;
 using Porsche928Diagnostics.Modules;
 using Porsche928Diagnostics.Protocol;
 
@@ -11,6 +12,7 @@ public class RdkModuleTests : ModuleTestBase
     public RdkModuleTests()
     {
         _rdk = new RdkModule(Session);
+        Session.EcuAddress.Returns(_rdk.EcuAddress);
     }
 
     [Fact]
