@@ -31,6 +31,14 @@ public sealed class Kwp71Session : IDiagnosticSession
 {
     private const byte EndOfBlock = 0x03;
 
+    /// <summary>
+    /// The only requests this read-only version sends. Everything else —
+    /// actuator tests, RAM writes, clearing fault memory, unknown titles — is
+    /// refused in RequestAsync, the single path every module command takes.
+    /// </summary>
+    private static readonly byte[] ReadOnlyTitles =
+        [Kwp71Title.ReadRam, Kwp71Title.ReadFaultMemory, Kwp71Title.ReadAdcChannel];
+
     // Timing (ms). W-times per ISO 9141 / KWP-71 documentation.
     private const int SyncTimeoutMs = 450;       // W1: ECU sync arrives 60-300 ms after 5-baud address
     private const int KeywordTimeoutMs = 250;    // W2/W3: keyword bytes follow the sync byte
@@ -140,6 +148,9 @@ public sealed class Kwp71Session : IDiagnosticSession
 
     public async Task<IReadOnlyList<Kwp71Block>> RequestAsync(byte title, byte[] data, CancellationToken ct = default)
     {
+        if (!ReadOnlyTitles.Contains(title))
+            throw new ReadOnlyModeException(title);
+
         if (!IsConnected)
             throw new InvalidOperationException("No active ECU session — initialize the module first.");
 

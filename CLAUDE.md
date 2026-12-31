@@ -52,6 +52,8 @@ Views (XAML)  →  ViewModels (CommunityToolkit.Mvvm)  →  Modules  →  Protoc
 
 ## Safety-critical code paths
 
+**Read-only version:** `Kwp71Session.RequestAsync` sends only the titles in `ReadOnlyTitles` (read RAM, read fault memory, read ADC) and throws `ReadOnlyModeException` for everything else, before any byte is sent. The actuator, write and clear code below is therefore dormant. Do not add a title to that list, or a second send path, without the owner's explicit approval.
+
 This tool commands real actuators on a real car. Treat these as such when editing:
 - **PSD hydraulic bleed** (`PsdModule`/`PsdViewModel`): the pump activation sits *inside* the try; the stop runs on every exit path via `TrySendActuatorCancelAsync` (which returns failures instead of throwing, so a failed stop never masks the original exception) and a failed stop is escalated with a pump-may-still-be-running warning. Any refactor must preserve all three properties.
 - **Timed actuator tests** (transverse lock, horn, indicators): use `BaseEcuModule.ActuateTimedAsync`, which guarantees the stop. Never write activate → delay → stop inline; the keepalive holds the session (and the actuator) alive indefinitely if the stop is skipped.

@@ -71,7 +71,7 @@ public class Kwp71SessionTests : IDisposable
     public async Task RequestAsync_EcuAcksWithoutData_ReturnsEmptyList()
     {
         await _session.InitializeAsync(0x11);
-        var blocks = await _session.RequestAsync(Kwp71Title.ClearFaultMemory, []);
+        var blocks = await _session.RequestAsync(Kwp71Title.ReadFaultMemory, []);
 
         blocks.Should().BeEmpty();
     }
@@ -80,14 +80,32 @@ public class Kwp71SessionTests : IDisposable
     public async Task RequestAsync_EcuNacks_ThrowsNackExceptionAndKeepsSession()
     {
         _ecu.RequestHandler = (title, _) =>
-            title == Kwp71Title.ActuatorTest ? [[Kwp71Title.NotAcknowledged]] : [];
+            title == Kwp71Title.ReadAdcChannel ? [[Kwp71Title.NotAcknowledged]] : [];
 
         await _session.InitializeAsync(0x11);
 
-        await _session.Invoking(s => s.RequestAsync(Kwp71Title.ActuatorTest, [0x01]))
+        await _session.Invoking(s => s.RequestAsync(Kwp71Title.ReadAdcChannel, [0x01]))
             .Should().ThrowAsync<Kwp71NackException>();
 
         _session.IsConnected.Should().BeTrue("a NACK is an application-level refusal, not a transport failure");
+    }
+
+    [Theory]
+    [InlineData(Kwp71Title.WriteRam)]
+    [InlineData(Kwp71Title.ActuatorTest)]
+    [InlineData(Kwp71Title.ClearFaultMemory)]
+    [InlineData((byte)0x1A)] // write EEPROM in other KWP-71 ECUs — unknown titles are refused too
+    public async Task RequestAsync_NotReadOnly_IsRefusedBeforeAnythingIsSent(byte title)
+    {
+        await _session.InitializeAsync(0x11);
+
+        await _session.Invoking(s => s.RequestAsync(title, [0x01]))
+            .Should().ThrowAsync<ReadOnlyModeException>();
+
+        // Wait for a keepalive so a leaked request would have had time to arrive.
+        await Task.Delay(400);
+        _ecu.ReceivedRequests.Should().OnlyContain(r => r.Title == Kwp71Title.Acknowledge);
+        _session.IsConnected.Should().BeTrue("refusing a request must not end the session");
     }
 
     [Fact]
