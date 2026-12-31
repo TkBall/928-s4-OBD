@@ -23,12 +23,12 @@
                                        Text="ℹ MODEL YEAR NOTE — The electronic PSD (Sperrdifferenzial) was standard from MY1990 only. Pre-1990 928 S4s (most 1989 cars, unless factory-optioned) have the mechanical ZF 40% limited-slip diff instead, which has no electronic module to query. No response from this ECU is expected on a pre-1990 car, not a fault."/>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <Button Content="Initialise PSD Session" Command="{Binding ConnectEcuAsyncCommand}"
+                            <Button Content="Initialise PSD Session" Command="{Binding ConnectEcuCommand}"
                                     Style="{StaticResource Btn.Primary}"/>
                             <TextBlock Text="{Binding EcuId}" Style="{StaticResource EcuIdText}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
+                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsCommand}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>

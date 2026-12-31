@@ -19,12 +19,12 @@
                     <StackPanel>
                         <TextBlock Text="ECU SESSION" Style="{StaticResource SectionHeader}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <Button Content="Initialise LH Session" Command="{Binding ConnectEcuAsyncCommand}"
+                            <Button Content="Initialise LH Session" Command="{Binding ConnectEcuCommand}"
                                     Style="{StaticResource Btn.Primary}"/>
                             <TextBlock Text="{Binding EcuId}" Style="{StaticResource EcuIdText}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
+                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsCommand}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>

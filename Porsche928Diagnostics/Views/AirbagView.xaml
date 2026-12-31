@@ -23,12 +23,12 @@
                                        Text="ℹ MODEL YEAR NOTE — A driver airbag was optional on 1989 928 S4s and did not become standard until MY1990. If your car wasn't ordered with the option, this ECU will not respond — that's expected, not a fault. From MY1990, UK/RHD cars received a driver-side airbag only."/>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <Button Content="Initialise Airbag Session" Command="{Binding ConnectEcuAsyncCommand}"
+                            <Button Content="Initialise Airbag Session" Command="{Binding ConnectEcuCommand}"
                                     Style="{StaticResource Btn.Primary}"/>
                             <TextBlock Text="{Binding EcuId}" Style="{StaticResource EcuIdText}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
+                            <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsCommand}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>
