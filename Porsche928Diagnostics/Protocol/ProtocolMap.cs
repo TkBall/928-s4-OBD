@@ -30,6 +30,7 @@ public sealed class ProtocolMap
     {
         public Entry? Address { get; set; }
         public Dictionary<string, Entry> Values { get; set; } = new();
+        public Dictionary<string, Entry> FaultCodes { get; set; } = new();
     }
 
     private sealed class MapDocument
@@ -40,7 +41,6 @@ public sealed class ProtocolMap
             "'verified' values were confirmed against a real car. Hex values. " +
             "Edit freely — corrupt entries fall back to compiled defaults.";
         public Dictionary<string, ModuleEntries> Modules { get; set; } = new();
-        public Dictionary<string, Entry> FaultCodes { get; set; } = new();
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -95,20 +95,21 @@ public sealed class ProtocolMap
             return GetModule(module).Values.Keys.OrderBy(k => k).ToList();
     }
 
-    /// <summary>Fault-code overlay: (byte1, byte2) → description.</summary>
-    public IReadOnlyDictionary<(byte, byte), string> GetFaultCodeDescriptions()
+    /// <summary>Learned fault codes: (module, byte1, byte2) → description.</summary>
+    public IReadOnlyDictionary<(string, byte, byte), string> GetFaultCodeDescriptions()
     {
         lock (_lock)
         {
-            var result = new Dictionary<(byte, byte), string>();
-            foreach (var (key, entry) in _doc.FaultCodes)
+            var result = new Dictionary<(string, byte, byte), string>();
+            foreach (var (module, entries) in _doc.Modules)
+            foreach (var (key, entry) in entries.FaultCodes)
             {
                 // Key is the hex byte pair ("1111"); Value holds the description.
                 if (key.Length == 4
                     && byte.TryParse(key[..2], System.Globalization.NumberStyles.HexNumber, null, out byte b1)
                     && byte.TryParse(key[2..], System.Globalization.NumberStyles.HexNumber, null, out byte b2))
                 {
-                    result[(b1, b2)] = entry.Value;
+                    result[(module, b1, b2)] = entry.Value;
                 }
             }
             return result;
@@ -130,10 +131,10 @@ public sealed class ProtocolMap
                 value <= 0xFF ? Hex((byte)value) : Hex((ushort)value), verified, notes);
     }
 
-    public void SetFaultCode(byte b1, byte b2, string description, bool verified, string? notes = null)
+    public void SetFaultCode(string module, byte b1, byte b2, string description, bool verified, string? notes = null)
     {
         lock (_lock)
-            _doc.FaultCodes[$"{b1:X2}{b2:X2}"] = NewEntry(description, verified, notes);
+            GetModule(module).FaultCodes[$"{b1:X2}{b2:X2}"] = NewEntry(description, verified, notes);
     }
 
     // ---- Persistence ---------------------------------------------------------

@@ -29,8 +29,6 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
-                            <Button Content="Clear Fault Codes" Command="{Binding ClearDtcsAsyncCommand}"
-                                    Style="{StaticResource Btn.Danger}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>
@@ -41,42 +39,6 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                    </StackPanel>
-                </Border>
-
-                <!-- HYDRAULIC BLEED PROCEDURE -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="HYDRAULIC BLEED PROCEDURE" Style="{StaticResource SectionHeader}"/>
-                        <Border Style="{StaticResource DangerBanner}">
-                            <StackPanel>
-                                <TextBlock Text="⚠  SAFETY CRITICAL" Foreground="{DynamicResource Alert.Text}"
-                                           FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
-                                <TextBlock Foreground="{DynamicResource Text.Secondary}" FontSize="12" TextWrapping="Wrap"
-                                           Text="Vehicle must be on a lift with the bleeder screw accessible and the hydraulic reservoir full. Read the instruction manual before starting."/>
-                            </StackPanel>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                            <Button Content="▶ Start 60s Bleed" Command="{Binding StartBleedAsyncCommand}"
-                                    Style="{StaticResource Btn.Safety}"/>
-                            <Button Content="■ Emergency Stop"  Command="{Binding StopBleedCommand}"
-                                    Style="{StaticResource Btn.SafetyStop}"/>
-                        </StackPanel>
-                        <!-- Countdown tile — visible only when bleed is active -->
-                        <Border Style="{StaticResource ValueTile}"
-                                Visibility="{Binding BleedActive, Converter={StaticResource BoolToVisConverter}}"
-                                BorderBrush="{DynamicResource Accent}">
-                            <StackPanel>
-                                <TextBlock Text="BLEED ACTIVE" Style="{StaticResource ValueLabel}" Foreground="{DynamicResource Accent.Text}"/>
-                                <TextBlock Text="{Binding BleedSecondsRemaining, StringFormat={}{0}s remaining}"
-                                           Style="{StaticResource ValueDisplay}" Foreground="{DynamicResource Accent.Text}"/>
-                                <ProgressBar Value="{Binding BleedProgressPercent}" Maximum="1.0"
-                                             Margin="0,10,0,6" Height="4"
-                                             Foreground="{DynamicResource Accent}" Background="{DynamicResource Bg.Input}"/>
-                                <TextBlock Foreground="{DynamicResource Amber.Text}" FontSize="12" TextWrapping="Wrap"
-                                           Text="Tighten the bleeder screw before the timer reaches zero."/>
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
                 </Border>
 

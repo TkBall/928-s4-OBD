@@ -103,6 +103,7 @@ public class LhModuleTests : ModuleTestBase
         var dtcs = await _lh.ReadDtcsAsync();
 
         dtcs.Should().ContainSingle();
+        dtcs[0].Module.Should().Be("LH");
         dtcs[0].RawByte1.Should().Be(0x21);
         dtcs[0].RawByte2.Should().Be(0x04);
     }

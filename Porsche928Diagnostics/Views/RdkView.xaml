@@ -29,8 +29,6 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
-                            <Button Content="Clear Fault Codes" Command="{Binding ClearDtcsAsyncCommand}"
-                                    Style="{StaticResource Btn.Danger}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>
@@ -41,72 +39,6 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                    </StackPanel>
-                </Border>
-
-                <!-- TYRE PRESSURE -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="TYRE PRESSURE SWITCH STATES" Style="{StaticResource SectionHeader}"/>
-                        <TextBlock Text="Green = OK pressure  ·  Red = pressure loss or wheel off car"
-                                   Style="{StaticResource ValueLabel}" Margin="0,0,0,12"/>
-                        <Button Content="Read Pressure Sensors" Command="{Binding ReadSensorDataAsyncCommand}"
-                                HorizontalAlignment="Left" Margin="0,0,0,14"/>
-                        <UniformGrid Columns="2">
-                            <Border Margin="0,0,6,6" Padding="20,16" CornerRadius="10" BorderThickness="1.5"
-                                    BorderBrush="{Binding FlPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="FRONT LEFT" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding FlPressureOk}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding FlPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Margin="0,0,0,6" Padding="20,16" CornerRadius="10" BorderThickness="1.5"
-                                    BorderBrush="{Binding FrPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="FRONT RIGHT" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding FrPressureOk}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding FrPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Margin="0,0,6,0" Padding="20,16" CornerRadius="10" BorderThickness="1.5"
-                                    BorderBrush="{Binding RlPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="REAR LEFT" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding RlPressureOk}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding RlPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Padding="20,16" CornerRadius="10" BorderThickness="1.5"
-                                    BorderBrush="{Binding RrPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="REAR RIGHT" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding RrPressureOk}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding RrPressureOk, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                            <TextBlock Text="HF RECEIVER" Style="{StaticResource ValueLabel}"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <Ellipse Width="9" Height="9" VerticalAlignment="Center" Margin="0,0,8,0"
-                                     Fill="{Binding HfReceiverActive, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"/>
-                            <TextBlock Text="{Binding HfReceiverActive}"
-                                       Style="{StaticResource StatusText}" VerticalAlignment="Center"
-                                       Foreground="{Binding HfReceiverActive, Converter={x:Static views:PresenceIsGoodConverter.Instance}}"/>
-                        </StackPanel>
                     </StackPanel>
                 </Border>
 

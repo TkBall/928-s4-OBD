@@ -27,7 +27,7 @@ public class DiscoveryViewModelTests : IDisposable
     public void Dispose()
     {
         _session.Disconnect();
-        Porsche928Diagnostics.Models.KnownDtcDescriptions.SetOverlay(null);
+        Porsche928Diagnostics.Models.KnownDtcDescriptions.SetLearned(null);
         if (File.Exists(_mapPath)) File.Delete(_mapPath);
     }
 
@@ -161,7 +161,7 @@ public class DiscoveryViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveFaultDescription_WritesMapAndLiveOverlay()
+    public async Task SaveFaultDescription_WritesMapAndAppliesImmediately()
     {
         _ecu.RequestHandler = (title, _) =>
             title == Kwp71Title.ReadFaultMemory
@@ -181,9 +181,9 @@ public class DiscoveryViewModelTests : IDisposable
 
         _vm.SaveFaultDescriptionCommand.Execute(null);
 
-        new Porsche928Diagnostics.Models.DiagnosticTroubleCode(0x66, 0x02).Description
+        new Porsche928Diagnostics.Models.DiagnosticTroubleCode("LH", 0x66, 0x02).Description
             .Should().Be("Idle switch unplugged — confirmed on car",
-                "the overlay must apply to codes displayed from now on");
+                "the description must apply to codes displayed from now on");
         File.ReadAllText(_mapPath).Should().Contain("6602");
     }
 

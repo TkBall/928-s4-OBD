@@ -92,26 +92,21 @@ public class ProtocolMapWiringTests : ModuleTestBase
     }
 
     [Fact]
-    public void FaultCodeOverlay_TakesPrecedenceOverCompiledTable()
+    public void LearnedFaultMeaning_AppliesOnlyToTheEcuItWasLearnedOn()
     {
+        _map.SetFaultCode("LH", 0x77, 0x01, "Air mass meter unplugged", verified: true);
         try
         {
-            KnownDtcDescriptions.SetOverlay(new Dictionary<(byte, byte), string>
-            {
-                [((byte)0x11, (byte)0x11)] = "MAF — verified on car 2026-07-12",
-                [((byte)0x77, (byte)0x01)] = "New code discovered by provocation",
-            });
+            KnownDtcDescriptions.SetLearned(_map.GetFaultCodeDescriptions());
 
-            new DiagnosticTroubleCode(0x11, 0x11).Description
-                .Should().Be("MAF — verified on car 2026-07-12");
-            new DiagnosticTroubleCode(0x77, 0x01).Description
-                .Should().Be("New code discovered by provocation");
-            new DiagnosticTroubleCode(0x44, 0x11).Description
-                .Should().Be("Vehicle speed signal missing", "non-overlaid codes keep the compiled description");
+            new DiagnosticTroubleCode("LH", 0x77, 0x01).Description
+                .Should().Be("Air mass meter unplugged");
+            new DiagnosticTroubleCode("AIRBAG", 0x77, 0x01).Description
+                .Should().Be("meaning not known yet", "the same bytes can mean something else on another ECU");
         }
         finally
         {
-            KnownDtcDescriptions.SetOverlay(null);
+            KnownDtcDescriptions.SetLearned(null);
         }
     }
 }

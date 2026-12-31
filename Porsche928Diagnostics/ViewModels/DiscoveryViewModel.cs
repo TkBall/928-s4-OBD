@@ -392,9 +392,9 @@ public partial class DiscoveryViewModel : ViewModelBase
             return;
         }
 
-        _map.SetFaultCode(fault.RawByte1, fault.RawByte2, FaultDescriptionText.Trim(),
-            verified: true, notes: $"provoked on module {SelectedFaultModule}");
-        KnownDtcDescriptions.SetOverlay(_map.GetFaultCodeDescriptions());
+        _map.SetFaultCode(fault.Module, fault.RawByte1, fault.RawByte2, FaultDescriptionText.Trim(),
+            verified: true, notes: "provoked on the car");
+        KnownDtcDescriptions.SetLearned(_map.GetFaultCodeDescriptions());
         SaveMap();
         SetStatus($"DTC {fault.Code} = \"{FaultDescriptionText.Trim()}\" saved (verified) — displayed from now on.");
     }

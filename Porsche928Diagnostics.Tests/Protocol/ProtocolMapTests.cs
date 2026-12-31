@@ -52,7 +52,7 @@ public class ProtocolMapTests : IDisposable
         var map = new ProtocolMap();
         map.SetAddress("PSD", 0x29, verified: true, notes: "found by bus scan");
         map.SetValue("LH", "ram.inputSwitches", 0x0044, verified: false);
-        map.SetFaultCode(0x11, 0x11, "MAF confirmed by unplugging", verified: true);
+        map.SetFaultCode("LH", 0x11, 0x11, "MAF confirmed by unplugging", verified: true);
         map.Save(_path).Should().BeTrue();
 
         var loaded = ProtocolMap.Load(_path);
@@ -60,7 +60,7 @@ public class ProtocolMapTests : IDisposable
         loaded.GetAddress("PSD", 0x28).Should().Be(0x29);
         loaded.GetUShort("LH", "ram.inputSwitches", 0x0040).Should().Be(0x0044);
         loaded.GetFaultCodeDescriptions().Should()
-            .ContainKey(((byte)0x11, (byte)0x11))
+            .ContainKey(("LH", (byte)0x11, (byte)0x11))
             .WhoseValue.Should().Be("MAF confirmed by unplugging");
         File.ReadAllText(_path).Should().Contain("verified").And.Contain("found by bus scan");
     }

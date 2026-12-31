@@ -44,7 +44,7 @@ Views (XAML)  →  ViewModels (CommunityToolkit.Mvvm)  →  Modules  →  Protoc
 - `Kwp71Session` (: `IDiagnosticSession`) — one session with one ECU: slow-init handshake, block send/receive with per-byte complement acks, and a background ACK-keepalive loop (KWP-71 ECUs drop the session if the block exchange stops). A `SemaphoreSlim` serialises bus access; `SessionStateChanged` fires on init, keepalive death, disconnect, and end-of-session — possibly from a background thread (ViewModels marshal via `ViewModelBase.OnUi`). Re-initialising to another ECU sends End Communication (0x06) to the previous one first. All timing constants (W-times) are documented at the top of the file.
 - `Kwp71Block` / `Kwp71Title` — block framing `[Length][Counter][Title][Data...][0x03]` and the service-title bytes (0x07 read faults, 0x05 clear, 0x01/0x02 RAM, 0x08 ADC, 0x04 actuator, 0x09 ACK...).
 
-**Module layer** (`Modules/`): `BaseEcuModule` implements the family-standard services (DTC read/clear, ID) plus `ReadRamAsync`/`ReadAdcAsync`/`ActuateAsync`/`WriteRamAsync` helpers. Each ECU subclass (`LhModule`, `EzkModule`, `PsdModule`, `RdkModule`, `AirbagModule`, `AlarmModule`) holds that ECU's address and its assumed RAM/ADC/actuator numbers, and parses raw bytes into the `Models/` records. `DigitalDashModule` is the odd one out: the instrument-cluster self-test is a hardware-triggered guided checklist (jumper wire on the 19-pin connector), not bus communication — it never touches the session.
+**Module layer** (`Modules/`): `BaseEcuModule` implements the family-standard services (DTC read/clear, ID) plus `ReadRamAsync`/`ReadAdcAsync`/`ActuateAsync`/`WriteRamAsync` helpers. Each ECU subclass (`LhModule`, `EzkModule`, `PsdModule`, `RdkModule`, `AirbagModule`, `AlarmModule`) holds that ECU's address and its assumed RAM/ADC/actuator numbers, and parses raw bytes into the `Models/` records. `DigitalDashModule` is the odd one out: the instrument-cluster self-test is a hardware-triggered guided checklist (jumper wire on the 19-pin connector), not bus communication — it never touches the session. Its tab is removed in the read-only version.
 
 **Session exclusivity**: there is exactly one `KLineInterface` and one `Kwp71Session`, shared by all modules — the K-Line is a single wire and only one ECU session can exist at a time. Initialising one module's session kills the previous one. Every `BaseEcuModule` method guards that the active session belongs to its own address. Don't design anything that assumes two ECUs are reachable concurrently.
 
@@ -52,14 +52,14 @@ Views (XAML)  →  ViewModels (CommunityToolkit.Mvvm)  →  Modules  →  Protoc
 
 ## Safety-critical code paths
 
-**Read-only version:** `Kwp71Session.RequestAsync` sends only the titles in `ReadOnlyTitles` (read RAM, read fault memory, read ADC) and throws `ReadOnlyModeException` for everything else, before any byte is sent. The actuator, write and clear code below is therefore dormant. Do not add a title to that list, or a second send path, without the owner's explicit approval.
+**Read-only version:** `Kwp71Session.RequestAsync` sends only the titles in `ReadOnlyTitles` (read RAM, read fault memory, read ADC) and throws `ReadOnlyModeException` for everything else, before any byte is sent. The actuator, write and clear code below is therefore dormant, and the screens have no buttons for it. Do not add a title to that list, or a second send path, without the owner's explicit approval.
 
 This tool commands real actuators on a real car. Treat these as such when editing:
 - **PSD hydraulic bleed** (`PsdModule`/`PsdViewModel`): the pump activation sits *inside* the try; the stop runs on every exit path via `TrySendActuatorCancelAsync` (which returns failures instead of throwing, so a failed stop never masks the original exception) and a failed stop is escalated with a pump-may-still-be-running warning. Any refactor must preserve all three properties.
 - **Timed actuator tests** (transverse lock, horn, indicators): use `BaseEcuModule.ActuateTimedAsync`, which guarantees the stop. Never write activate → delay → stop inline; the keepalive holds the session (and the actuator) alive indefinitely if the stop is skipped.
 - **SAP** commands the ECU to abort in its `finally` unless the ECU reported completion — cancelling only the polling loop would leave the adaptation running in the ECU.
-- **Airbag tab**: read-only data (downtime clock, crash-event flag, deployment status) plus DTC read/clear. Do not add anything that writes to the airbag ECU beyond fault clearing.
-- The **fault-code table** in README §12 and the toothed-belt/cluster procedure in §11 are marked unverified — keep those warnings intact when editing docs.
+- **Airbag ECU**: identification and fault reading only. Do not show its guessed status values or add anything that writes to it.
+- **Fault codes** are shown as raw bytes. Never add a built-in description table; meanings are learned on the car and stored per ECU in the protocol map.
 
 ## Conventions
 

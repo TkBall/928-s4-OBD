@@ -20,7 +20,7 @@
                         <TextBlock Text="ECU SESSION" Style="{StaticResource SectionHeader}"/>
                         <Border Style="{StaticResource AlertBanner}">
                             <TextBlock Foreground="{DynamicResource Amber.Text}" FontSize="12" TextWrapping="Wrap"
-                                       Text="ℹ MODEL YEAR NOTE — A driver airbag was optional on 1989 928 S4s and did not become standard until MY1990. If your car wasn't ordered with the option, this ECU will not respond — that's expected, not a fault. From MY1990, UK/RHD cars received a driver-side airbag only — no passenger airbag was ever fitted to RHD cars due to dashboard packaging, so the passenger field below will read empty/false by design."/>
+                                       Text="ℹ MODEL YEAR NOTE — A driver airbag was optional on 1989 928 S4s and did not become standard until MY1990. If your car wasn't ordered with the option, this ECU will not respond — that's expected, not a fault. From MY1990, UK/RHD cars received a driver-side airbag only."/>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                             <Button Content="Initialise Airbag Session" Command="{Binding ConnectEcuAsyncCommand}"
@@ -29,8 +29,6 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <Button Content="Read Fault Codes"  Command="{Binding ReadDtcsAsyncCommand}"/>
-                            <Button Content="Clear Fault Codes" Command="{Binding ClearDtcsAsyncCommand}"
-                                    Style="{StaticResource Btn.Danger}"/>
                             <Button Content="Copy"              Command="{Binding CopyDtcsCommand}"
                                     Style="{StaticResource Btn.Small}"/>
                         </StackPanel>
@@ -41,77 +39,6 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                    </StackPanel>
-                </Border>
-
-                <!-- AIRBAG STATUS -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="AIRBAG STATUS" Style="{StaticResource SectionHeader}"/>
-                        <Border Style="{StaticResource DangerBanner}">
-                            <TextBlock Foreground="{DynamicResource Alert.Text}" FontSize="12" TextWrapping="Wrap"
-                                       Text="⚠  Do not work on the airbag circuit until the capacitor discharge time shown below has elapsed (typically 15–30 minutes after battery disconnect)."/>
-                        </Border>
-                        <Button Content="Read Airbag Data" Command="{Binding ReadAirbagDataAsyncCommand}"
-                                Style="{StaticResource Btn.Primary}" HorizontalAlignment="Left" Margin="0,0,0,14"/>
-                        <Grid Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Style="{StaticResource ValueTile}" Margin="0,0,6,0">
-                                <StackPanel>
-                                    <TextBlock Text="CAPACITOR DOWNTIME" Style="{StaticResource ValueLabel}"/>
-                                    <TextBlock Text="{Binding DowntimeClock}"
-                                               Style="{StaticResource ValueDisplay}" Foreground="{DynamicResource Info.Text}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Grid.Column="1" Style="{StaticResource ValueTile}">
-                                <StackPanel>
-                                    <TextBlock Text="CRASH EVENT RECORDED" Style="{StaticResource ValueLabel}"/>
-                                    <TextBlock Text="{Binding CrashEventRecorded}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding CrashEventRecorded, Converter={x:Static views:BoolToColorConverter.Instance}}"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-                        <TextBlock Text="DEPLOYMENT STATUS" Style="{StaticResource SectionHeader}"/>
-                        <UniformGrid Columns="3">
-                            <Border Margin="0,0,6,0" Padding="14,12" CornerRadius="8" BorderThickness="1.5"
-                                    BorderBrush="{Binding DriverBagFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="DRIVER AIRBAG" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding DriverBagFired}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding DriverBagFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Margin="0,0,6,0" Padding="14,12" CornerRadius="8" BorderThickness="1.5"
-                                    BorderBrush="{Binding PassengerBagFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="PASSENGER AIRBAG (not fitted — RHD)" Style="{StaticResource ValueLabel}"
-                                               HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
-                                    <TextBlock Text="{Binding PassengerBagFired}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding PassengerBagFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Padding="14,12" CornerRadius="8" BorderThickness="1.5"
-                                    BorderBrush="{Binding SeatbeltFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                    Background="{DynamicResource Bg.CardRaised}">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="SEATBELT PRETENSIONER" Style="{StaticResource ValueLabel}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding SeatbeltFired}"
-                                               Style="{StaticResource ValueDisplaySmall}"
-                                               Foreground="{Binding SeatbeltFired, Converter={x:Static views:BoolToColorConverter.Instance}}"
-                                               HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
                     </StackPanel>
                 </Border>
 

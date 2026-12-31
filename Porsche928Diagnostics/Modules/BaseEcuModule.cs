@@ -94,7 +94,7 @@ public abstract class BaseEcuModule : IEcuModule
     /// "no fault stored". If the data length doesn't divide by 5, fall back
     /// to plain 2-byte pairs. Entry layout is an assumption for the 928.
     /// </summary>
-    private static void ParseFaultData(byte[] data, List<DiagnosticTroubleCode> dtcs)
+    private void ParseFaultData(byte[] data, List<DiagnosticTroubleCode> dtcs)
     {
         int unit = data.Length % 5 == 0 ? 5 : 2;
         for (int i = 0; i + 1 < data.Length; i += unit)
@@ -103,7 +103,7 @@ public abstract class BaseEcuModule : IEcuModule
             byte b2 = data[i + 1];
             if ((b1 == 0xFF && b2 == 0xFF) || (b1 == 0x00 && b2 == 0x00))
                 continue; // empty slot / end of list
-            dtcs.Add(new DiagnosticTroubleCode(b1, b2));
+            dtcs.Add(new DiagnosticTroubleCode(MapKey, b1, b2));
         }
     }
 

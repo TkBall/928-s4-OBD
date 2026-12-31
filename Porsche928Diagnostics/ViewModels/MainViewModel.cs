@@ -70,7 +70,7 @@ public partial class MainViewModel : ViewModelBase
         _protocolMapPath = Path.Combine(
             Path.GetDirectoryName(Environment.ProcessPath) ?? ".", "protocol-map.json");
         _protocolMap = ProtocolMap.Load(_protocolMapPath);
-        KnownDtcDescriptions.SetOverlay(_protocolMap.GetFaultCodeDescriptions());
+        KnownDtcDescriptions.SetLearned(_protocolMap.GetFaultCodeDescriptions());
 
         var lhModule = new LhModule(_session, _protocolMap);
         var ezkModule = new EzkModule(_session, _protocolMap);

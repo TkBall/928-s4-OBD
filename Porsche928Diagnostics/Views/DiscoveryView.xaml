@@ -176,7 +176,7 @@
                         <TextBlock Text="FAULT CODE CAPTURE — LEARN CODE MEANINGS BY PROVOCATION" Style="{StaticResource SectionHeader}"/>
                         <Border Style="{StaticResource AlertBanner}">
                             <TextBlock Foreground="{DynamicResource Amber.Text}" FontSize="12" TextWrapping="Wrap"
-                                       Text="ℹ Capture a baseline of stored codes, then cause a known fault (e.g. unplug the MAF with ignition ON), capture again — the difference is the code for exactly that fault. Describe it and save; the description is used everywhere from then on. Reconnect the sensor and clear codes afterwards."/>
+                                       Text="ℹ Capture a baseline of stored codes, then cause a known fault (e.g. unplug the MAF with ignition ON), capture again — the difference is the code for exactly that fault. Describe it and save; the description is shown for that ECU from then on. Reconnect the sensor afterwards. This read-only version cannot clear codes, so the code you provoked stays stored in the ECU."/>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                             <ComboBox ItemsSource="{Binding ModuleKeys}" SelectedItem="{Binding SelectedFaultModule}" Width="90"/>
@@ -197,43 +197,6 @@
                                      ToolTip="What did you provoke? e.g. 'Air mass meter unplugged'"/>
                             <Button Content="3 · Save Description" Command="{Binding SaveFaultDescriptionCommand}"
                                     Style="{StaticResource Btn.Primary}" Margin="8,0,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-
-                <!-- ACTUATOR PROBE -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="ACTUATOR PROBE — IDENTIFY DRIVE LINK CHANNELS" Style="{StaticResource SectionHeader}"/>
-                        <Border Style="{StaticResource DangerBanner}">
-                            <StackPanel>
-                                <TextBlock Text="⚠  MANUAL ONLY — YOU DO NOT KNOW WHAT THE CHANNEL DRIVES" Foreground="{DynamicResource Alert.Text}"
-                                           FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
-                                <TextBlock Foreground="{DynamicResource Text.Secondary}" FontSize="12" TextWrapping="Wrap"
-                                           Text="One brief pulse per click, stop guaranteed. Engine OFF. Listen and watch for what clicks or moves, then assign the channel. The airbag ECU is excluded — probing it is forbidden in code, not just here."/>
-                            </StackPanel>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <ComboBox ItemsSource="{Binding ProbeModuleKeys}" SelectedItem="{Binding SelectedProbeModule}" Width="90"/>
-                            <TextBlock Text="Channel:" VerticalAlignment="Center" Margin="10,0,6,0"
-                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
-                            <TextBox Text="{Binding ProbeChannelText, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="56" VerticalAlignment="Center" FontFamily="Consolas"/>
-                            <TextBlock Text="Duration (ms):" VerticalAlignment="Center" Margin="10,0,6,0"
-                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
-                            <TextBox Text="{Binding ProbeDurationMs, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="56" VerticalAlignment="Center" FontFamily="Consolas"/>
-                            <Button Content="⚡ Pulse Channel" Command="{Binding ProbeActuatorCommand}"
-                                    Style="{StaticResource Btn.Safety}" Margin="10,0,0,0"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="It was the:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                       Foreground="{DynamicResource Text.Secondary}" FontSize="12"/>
-                            <TextBox Text="{Binding ProbeKeyText, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="200" VerticalAlignment="Center" FontFamily="Consolas"
-                                     ToolTip="Map key, e.g. actuator.tankVentValve"/>
-                            <Button Content="Assign Channel" Command="{Binding AssignProbeChannelCommand}"
-                                    Style="{StaticResource Btn.Small}" Margin="8,0,0,0"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
